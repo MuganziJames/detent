@@ -46,12 +46,17 @@ export const RESEARCH_ARTICLES: ResearchArticle[] = [
           'By evaluating Git-versioned YAML policies alongside a local ONNX prompt-injection classifier, Detent enforces hard dollar caps, 24-hour velocity breakers, and human escalation workflows in 24ms median latency.',
         ],
         codeSnippet: {
-          label: 'Example: Hard Spending Ceiling (YAML)',
-          content: `policy_id: POL-FIN-REFUNDS
-tool: stripe.create_refund
+          label: 'policies/stripe-refunds.yaml',
+          content: `version: "1.0"
+policy_id: POL-FIN-REFUNDS
+target_tool: "stripe.create_refund"
+
 rules:
-  - id: autonomous_limit
-    condition: "payload.amount > 1000"
+  - id: hard_amount_ceiling
+    condition: "payload.amount_usd > 10000"
+    verdict: BLOCK
+  - id: high_value_human_escalation
+    condition: "payload.amount_usd > 1000"
     verdict: HOLD
     approvers: ["finance-ops@company.com"]`,
         },
@@ -139,13 +144,16 @@ rules:
           'Each ALLOW, HOLD, and BLOCK decision is signed with Ed25519 and chained to the preceding record via SHA-256. Compliance teams can export verified bundles directly for quarterly audits without manual log stitching.',
         ],
         codeSnippet: {
-          label: 'Signed Audit Receipt (JSON)',
+          label: 'audit-receipt.json (Ed25519 + SHA-256)',
           content: `{
-  "tx_id": "tx_9f82a10c",
+  "tx_id": "tx_6d20f118",
+  "timestamp": "2026-12-08T10:18:04.119Z",
+  "tool": "ehr.submit_prior_auth",
   "verdict": "HOLD",
-  "policy_version": "POL-HIPAA-RCM@v4",
-  "latency_ms": 24,
-  "receipt_sha256": "9f82a10c4e8b71d3...f49a"
+  "rule": "high_cost_clinical_review",
+  "policy": "POL-HIPAA-RCM@v4",
+  "latency_ms": 23,
+  "receipt_sha256": "6d20f118b3c904e2...a81c"
 }`,
         },
       },

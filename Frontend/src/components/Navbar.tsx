@@ -1,4 +1,4 @@
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, Menu, X } from 'lucide-react';
 import { DetentLogo } from './DetentLogo';
@@ -96,17 +96,17 @@ const RESOURCES_DOCS = [
 const RESOURCES_RESEARCH = [
   {
     title: 'The 2026 Enterprise Agent Liability Gap',
-    desc: 'Report Â· 8 min read',
+    desc: 'Report · 8 min read',
     to: '/research/agent-liability-gap',
   },
   {
     title: 'Zero-Ripout MCP Gateway Deployment',
-    desc: 'Architecture Â· 6 min read',
+    desc: 'Architecture · 6 min read',
     to: '/research/mcp-gateway-deployment',
   },
   {
     title: 'Passing SOC 2 & HIPAA Audits for AI',
-    desc: 'Compliance Â· 5 min read',
+    desc: 'Compliance · 5 min read',
     to: '/research/soc2-hipaa-ai-audits',
   },
   {

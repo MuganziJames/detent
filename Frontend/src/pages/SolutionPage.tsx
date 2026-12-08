@@ -1,4 +1,5 @@
-﻿import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams } from 'react-router-dom';
+import { CodeBlock } from '../components/CodeBlock';
 import { INDUSTRY_LIST, INDUSTRY_SOLUTIONS, type IndustrySolution } from '../data/solutions';
 
 export function SolutionPage() {
@@ -64,15 +65,10 @@ export function SolutionPage() {
         </div>
 
         <div className="lg:col-span-6">
-          <div className="rounded-md md:rounded-lg bg-surface-container-lowest border border-outline-variant shadow-sm overflow-hidden">
-            <div className="px-gutter-md py-gutter-sm bg-surface-container-low border-b border-outline-variant flex items-center justify-between">
-              <span className="font-mono text-mono-sm text-on-surface">{data.yamlFileName}</span>
-              <span className="font-mono text-mono-sm text-on-surface-variant">YAML / CEL</span>
-            </div>
-            <pre className="p-gutter-md font-mono text-mono-sm text-on-surface overflow-x-auto leading-relaxed">
-              {data.yamlPolicy}
-            </pre>
-          </div>
+          <CodeBlock
+            className="my-0 shadow-sm"
+            tabs={[{ label: data.yamlFileName, lang: 'yaml', code: data.yamlPolicy }]}
+          />
         </div>
       </section>
 

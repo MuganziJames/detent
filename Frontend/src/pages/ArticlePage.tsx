@@ -1,4 +1,5 @@
 import { Link, Navigate, useParams } from 'react-router-dom';
+import { CodeBlock } from '../components/CodeBlock';
 import { getArticleBySlug, RESEARCH_ARTICLES } from '../data/research';
 
 export function ArticlePage() {
@@ -58,14 +59,16 @@ export function ArticlePage() {
                 </p>
               ))}
               {section.codeSnippet && (
-                <div className="rounded-md bg-surface-container-lowest border border-outline-variant overflow-hidden">
-                  <div className="px-gutter-md py-gutter-xs bg-surface-container-low border-b border-outline-variant font-mono text-mono-sm text-on-surface-variant">
-                    {section.codeSnippet.label}
-                  </div>
-                  <pre className="p-gutter-md font-mono text-mono-sm text-on-surface overflow-x-auto leading-relaxed">
-                    {section.codeSnippet.content}
-                  </pre>
-                </div>
+                <CodeBlock
+                  className="my-0"
+                  tabs={[
+                    {
+                      label: section.codeSnippet.label,
+                      lang: 'code',
+                      code: section.codeSnippet.content,
+                    },
+                  ]}
+                />
               )}
             </section>
           ))}

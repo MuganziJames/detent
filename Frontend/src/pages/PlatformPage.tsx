@@ -1,40 +1,80 @@
 import { Link } from 'react-router-dom';
+import { CodeBlock } from '../components/CodeBlock';
 
 const LIFECYCLE_STAGES = [
   {
     step: '01',
-    title: 'Ingress & Protocol Parsing',
+    title: 'Ingress & mTLS Termination',
     description:
-      'Terminates mTLS at the VPC sidecar or MCP gateway and normalizes the tool call.',
+      'Terminates mTLS at the VPC sidecar or MCP gateway and normalizes the JSON-RPC or HTTP payload.',
     latency: '~2 ms',
   },
   {
     step: '02',
     title: 'Schema & Structural Validation',
     description:
-      'Enforces strict parameter types, currency codes, and allowlisted endpoints.',
+      'Enforces strict parameter types, currency codes, and allowlisted tool endpoints.',
     latency: '~3 ms',
   },
   {
     step: '03',
-    title: 'Policy-as-Code + Live State',
+    title: 'Policy-as-Code + State Lookup',
     description:
-      'Checks Git-versioned rules against 24h velocity, budgets, and KYC status.',
-    latency: '~8 ms',
+      'Evaluates Git-versioned YAML/CEL rules against rolling 24h spend and budgets (runs in parallel with 04).',
+    latency: '~6 ms ||',
   },
   {
     step: '04',
-    title: 'Parallel Semantic Verifier',
+    title: 'Local ONNX Injection Classifier',
     description:
-      'Scans untrusted context for hidden prompt-injection and exfiltration patterns.',
-    latency: '~9 ms',
+      'Scans untrusted ticket or PDF context in parallel for hidden prompt-injection patterns.',
+    latency: '~17 ms ||',
   },
   {
     step: '05',
-    title: 'Decision, Signing & Routing',
+    title: 'Ed25519 Signing & Verdict Routing',
     description:
-      'Executes ALLOW, HOLD (human sign-off), or BLOCK with a SHA-256 receipt.',
+      'Emits ALLOW, HOLD (human sign-off), or BLOCK and appends a hash-chained SHA-256 receipt.',
     latency: '~2 ms',
+  },
+];
+
+const HERO_POLICY_TABS = [
+  {
+    label: 'policies/stripe-refunds.yaml',
+    lang: 'yaml',
+    code: `version: "1.0"
+policy_id: POL-FIN-REFUNDS
+target_tool: "stripe.create_refund"
+
+rules:
+  - id: hard_amount_ceiling
+    condition: "payload.amount_usd > 10000"
+    verdict: BLOCK
+    reason: "Exceeds hard autonomous ceiling ($10,000)"
+
+  - id: high_value_human_escalation
+    condition: "payload.amount_usd > 1000"
+    verdict: HOLD
+    approvers: ["finance-ops@company.com"]
+
+  - id: semantic_injection_block
+    onnx_classifier: "prompt_injection_v2"
+    threshold: 0.88
+    verdict: BLOCK`,
+  },
+  {
+    label: 'audit-receipt.json',
+    lang: 'json',
+    code: `{
+  "tx_id": "tx_9f82a10c",
+  "tool": "stripe.create_refund",
+  "verdict": "BLOCK",
+  "rule": "hard_amount_ceiling",
+  "policy": "POL-FIN-REFUNDS@v4",
+  "latency_ms": 24,
+  "receipt_sha256": "9f82a10c4e8b71d3...f49a"
+}`,
   },
 ];
 
@@ -108,32 +148,7 @@ export function PlatformPage() {
         </div>
 
         <div className="lg:col-span-6">
-          <div className="rounded-md md:rounded-lg bg-surface-container-lowest border border-outline-variant shadow-sm md:shadow-md overflow-hidden">
-            <div className="px-gutter-md py-gutter-sm bg-surface-container-low border-b border-outline-variant flex items-center justify-between gap-gutter-sm">
-              <div className="flex items-center gap-gutter-sm">
-                <span className="inline-block w-2.5 h-2.5 rounded-full bg-success" aria-hidden="true" />
-                <span className="font-mono text-mono-sm text-on-surface">detent-policy.yaml</span>
-              </div>
-              <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums">
-                SLA &lt;35ms
-              </span>
-            </div>
-            <pre className="p-gutter-md md:p-gutter-lg font-mono text-mono-sm md:text-mono-md text-on-surface overflow-x-auto leading-relaxed">
-{`policy: POL-STRIPE-REFUND-01
-agent: support_refund_agent
-tool: stripe.refunds.create
-
-rules:
-  max_auto_amount_usd: 2500.00
-  daily_velocity_cap_usd: 15000.00
-  prompt_injection_guard: strict
-
-on_exceed:
-  action: HOLD
-  escalate_to: finance_risk_officer
-  audit_receipt: sha256`}
-            </pre>
-          </div>
+          <CodeBlock className="my-0 shadow-md" tabs={HERO_POLICY_TABS} />
         </div>
       </section>
 
@@ -268,6 +283,10 @@ on_exceed:
                 </div>
               ))}
             </div>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              Stages 03 and 04 execute concurrently (critical path 17ms), totaling 2 + 3 + 17 + 2 =
+              24ms median wall-clock latency.
+            </p>
           </div>
         </div>
       </section>

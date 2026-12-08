@@ -120,12 +120,13 @@ export const DOC_PAGES: DocPage[] = [
           {
             label: 'policies/refunds.yaml',
             lang: 'yaml',
-            code: `policy_id: POL-FIN-REFUNDS
-target_tool: stripe.create_refund
+            code: `version: "1.0"
+policy_id: POL-FIN-REFUNDS
+target_tool: "stripe.create_refund"
 
 rules:
   - id: autonomous_limit
-    condition: "payload.amount > 1000"
+    condition: "payload.amount_usd > 1000"
     verdict: HOLD
     approvers: ["finance-ops@company.com"]`,
           },
@@ -211,8 +212,13 @@ rules:
   "id": 42,
   "error": {
     "code": -32001,
-    "message": "Blocked by policy POL-FIN-REFUNDS",
-    "data": { "rule": "hard_amount_ceiling", "tx_id": "tx_9f82a10c" }
+    "message": "Blocked by policy POL-FIN-REFUNDS: Exceeds hard autonomous ceiling ($10,000)",
+    "data": {
+      "verdict": "BLOCK",
+      "rule": "hard_amount_ceiling",
+      "policy": "POL-FIN-REFUNDS@v4",
+      "tx_id": "tx_9f82a10c"
+    }
   }
 }`,
           },
@@ -247,8 +253,11 @@ rules:
 
 export const issueRefund = detent.guard(
   { policy: "POL-FIN-REFUNDS", tool: "stripe.create_refund" },
-  async (params: { chargeId: string; amount: number }) =>
-    stripe.refunds.create(params)
+  async (params: { charge_id: string; amount_usd: number }) =>
+    stripe.refunds.create({
+      charge: params.charge_id,
+      amount: Math.round(params.amount_usd * 100),
+    })
 );`,
           },
           {
@@ -257,8 +266,11 @@ export const issueRefund = detent.guard(
             code: `import detent
 
 @detent.guard(policy="POL-FIN-REFUNDS", tool="stripe.create_refund")
-def issue_refund(charge_id: str, amount: int):
-    return stripe.Refund.create(charge=charge_id, amount=amount)`,
+def issue_refund(charge_id: str, amount_usd: float):
+    return stripe.Refund.create(
+        charge=charge_id,
+        amount=round(amount_usd * 100),
+    )`,
           },
         ],
       },
@@ -281,11 +293,11 @@ def issue_refund(charge_id: str, amount: int):
             label: 'TypeScript',
             lang: 'ts',
             code: `try {
-  await issueRefund({ chargeId, amount: 15000 });
+  await issueRefund({ charge_id: "ch_8921", amount_usd: 15000 });
 } catch (err) {
   if (err instanceof DetentBlockedError) {
-    // err.rule, err.txId, err.reason
-    return "I can't issue that refund. A manager has been notified.";
+    // err.rule === "hard_amount_ceiling", err.txId === "tx_9f82a10c"
+    return "This refund exceeds our $10,000 autonomous limit.";
   }
   throw err;
 }`,
@@ -326,15 +338,18 @@ export DETENT_POLICY=POL-EGRESS-DEFAULT`,
           {
             label: 'policies/egress.yaml',
             lang: 'yaml',
-            code: `policy_id: POL-EGRESS-DEFAULT
+            code: `version: "1.0"
+policy_id: POL-EGRESS-DEFAULT
 target_http:
   - method: POST
     url: "https://api.stripe.com/v1/refunds"
 
 rules:
-  - id: refund_cap
-    condition: "payload.amount > 1000"
-    verdict: HOLD`,
+  - id: refund_cap_cents
+    # Stripe's raw HTTP endpoint takes cents: 100000 = $1,000.00
+    condition: "int(payload.amount) > 100000"
+    verdict: HOLD
+    approvers: ["finance-ops@company.com"]`,
           },
         ],
       },
@@ -369,20 +384,20 @@ target_tool: "stripe.create_refund"
 
 rules:
   - id: hard_amount_ceiling
-    condition: "payload.amount > 15000"
+    condition: "payload.amount_usd > 10000"
     verdict: BLOCK
-    reason: "Exceeds hard autonomous ceiling"
+    reason: "Exceeds hard autonomous ceiling ($10,000)"
 
   - id: high_value_human_escalation
-    condition: "payload.amount > 1000"
+    condition: "payload.amount_usd > 1000"
     verdict: HOLD
     approvers: ["finance-ops@company.com"]
     channel: "slack:#payout-approvals"
 
   - id: velocity_circuit_breaker
-    condition: "state.agent_spend_24h + payload.amount > 25000"
+    condition: "state.agent_spend_24h_usd + payload.amount_usd > 25000"
     verdict: BLOCK
-    reason: "24h agent velocity limit reached"
+    reason: "24h agent velocity limit ($25,000) reached"
 
   - id: semantic_injection_block
     onnx_classifier: "prompt_injection_v2"
@@ -411,7 +426,7 @@ rules:
         type: 'list',
         items: [
           '`payload.*`: the arguments of the tool call.',
-          '`state.agent_spend_24h`: rolling spend for the calling agent.',
+          '`state.agent_spend_24h_usd`: rolling 24-hour USD spend for the calling agent.',
           '`agent.id`: the agent identity from the request.',
           '`context.source`: where the triggering input came from (for example `email`, `ticket`, `pdf`).',
         ],
@@ -536,13 +551,16 @@ rules:
             lang: 'json',
             code: `{
   "tx_id": "tx_9f82a10c",
+  "timestamp": "2026-12-08T10:14:22.412Z",
+  "agent_id": "support_refund_agent",
+  "tool": "stripe.create_refund",
   "verdict": "BLOCK",
   "rule": "hard_amount_ceiling",
   "policy": "POL-FIN-REFUNDS@v4",
   "latency_ms": 24,
-  "prev_hash": "8c14b2...91e0",
+  "prev_hash": "8c14b20f9e3a41d7...91e0",
   "receipt_sha256": "9f82a10c4e8b71d3...f49a",
-  "signature": "ed25519:..."
+  "signature": "ed25519:4d71c9a0e2b8...7c12"
 }`,
           },
         ],

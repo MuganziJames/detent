@@ -4,9 +4,10 @@ import type { CodeTab } from '../data/docs';
 
 interface CodeBlockProps {
   tabs: CodeTab[];
+  className?: string;
 }
 
-export function CodeBlock({ tabs }: CodeBlockProps) {
+export function CodeBlock({ tabs, className = 'my-gutter-md' }: CodeBlockProps) {
   const [active, setActive] = useState(0);
   const [copied, setCopied] = useState(false);
   const current = tabs[active] ?? tabs[0];
@@ -22,7 +23,7 @@ export function CodeBlock({ tabs }: CodeBlockProps) {
   }
 
   return (
-    <div className="rounded-md border border-outline-variant bg-inverse-surface overflow-hidden my-gutter-md">
+    <div className={`rounded-md border border-outline-variant bg-inverse-surface overflow-hidden ${className}`}>
       <div className="flex items-center justify-between gap-gutter-sm px-gutter-md border-b border-white/10">
         <div role="tablist" aria-label="Code examples" className="flex items-center gap-gutter-md overflow-x-auto">
           {tabs.map((tab, index) => {

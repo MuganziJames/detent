@@ -1,0 +1,365 @@
+import { Link } from 'react-router-dom';
+
+const LIFECYCLE_STAGES = [
+  {
+    step: '01',
+    title: 'Ingress & Protocol Parsing',
+    description:
+      'Terminates mTLS at the VPC sidecar or MCP gateway and normalizes the tool call.',
+    latency: '~2 ms',
+  },
+  {
+    step: '02',
+    title: 'Schema & Structural Validation',
+    description:
+      'Enforces strict parameter types, currency codes, and allowlisted endpoints.',
+    latency: '~3 ms',
+  },
+  {
+    step: '03',
+    title: 'Policy-as-Code + Live State',
+    description:
+      'Checks Git-versioned rules against 24h velocity, budgets, and KYC status.',
+    latency: '~8 ms',
+  },
+  {
+    step: '04',
+    title: 'Parallel Semantic Verifier',
+    description:
+      'Scans untrusted context for hidden prompt-injection and exfiltration patterns.',
+    latency: '~9 ms',
+  },
+  {
+    step: '05',
+    title: 'Decision, Signing & Routing',
+    description:
+      'Executes ALLOW, HOLD (human sign-off), or BLOCK with a SHA-256 receipt.',
+    latency: '~2 ms',
+  },
+];
+
+const AGENT_PROVIDERS = [
+  'OpenAI',
+  'Anthropic',
+  'Sierra',
+  'Harvey',
+  'Mistral',
+  'Internal Agents',
+];
+
+const FINANCIAL_SYSTEMS = [
+  'Stripe & Adyen',
+  'SAP & NetSuite',
+  'Core Banking',
+  'Claims Engines',
+  'Salesforce',
+  'Procurement',
+];
+
+const DEPLOYMENT_OPTIONS = [
+  {
+    title: 'Managed Cloud',
+    description: 'Instant API onboarding in under 1 hour.',
+  },
+  {
+    title: 'Dedicated VPC Link',
+    description: 'Private AWS, GCP, or Azure peering.',
+  },
+  {
+    title: 'Air-Gapped Sidecar',
+    description: 'Full data residency inside banking cores.',
+  },
+  {
+    title: 'SOC 2 II & HIPAA',
+    description: 'PCI-DSS Level 1 and GDPR ready.',
+  },
+];
+
+export function PlatformPage() {
+  return (
+    <div className="pt-14 md:pt-20">
+      {/* Editorial Split Hero */}
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
+        <div className="lg:col-span-6 flex flex-col gap-gutter-md">
+          <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+            DETENT PLATFORM
+          </span>
+          <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-on-surface text-balance">
+            One verification layer across every AI agent.
+          </h1>
+          <p className="font-body text-body-md md:text-body-lg text-on-surface-variant text-pretty">
+            Enforce deterministic rules between OpenAI, Anthropic, Sierra, or Harvey and your
+            financial systems before money moves.
+          </p>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm md:gap-gutter-md pt-gutter-xs md:pt-gutter-sm">
+            <Link
+              to="/signup"
+              className="inline-flex items-center justify-center px-gutter-md md:px-gutter-xl py-gutter-sm md:py-gutter-md rounded bg-primary text-on-primary hover:bg-primary-container font-label text-label-lg transition-colors duration-state-change"
+            >
+              Request Access
+            </Link>
+            <a
+              href="#architecture"
+              className="inline-flex items-center justify-center px-gutter-md md:px-gutter-xl py-gutter-sm md:py-gutter-md rounded bg-surface-container-lowest text-on-surface border border-outline-variant hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change"
+            >
+              View Architecture
+            </a>
+          </div>
+        </div>
+
+        <div className="lg:col-span-6">
+          <img
+            src="/images/platform_layers.jpg"
+            alt="Precision-machined brushed aluminum and obsidian glass architectural layers"
+            className="w-full h-48 sm:h-72 lg:h-96 object-cover rounded-md md:rounded-lg border border-outline-variant shadow-sm md:shadow-md"
+          />
+        </div>
+      </section>
+
+      {/* Visual Architecture Split + 5-Stage 24ms Execution Lifecycle & Latency Graph */}
+      <section
+        id="architecture"
+        className="bg-surface-container-lowest border-y border-outline-variant py-gutter-xl md:py-section"
+      >
+        <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
+          <div className="lg:col-span-5 flex flex-col gap-gutter-md md:gap-gutter-lg">
+            <img
+              src="/images/editorial_vault.jpg"
+              alt="Minimalist geometric obsidian and frosted glass monoliths"
+              className="w-full h-44 sm:h-60 lg:h-72 object-cover rounded-md md:rounded-lg border border-outline-variant"
+            />
+
+            {/* Latency Distribution Curve Graph */}
+            <div className="p-gutter-md md:p-gutter-lg rounded-md bg-surface border border-outline-variant flex flex-col gap-gutter-sm">
+              <div className="flex items-center justify-between gap-gutter-sm">
+                <span className="font-label text-label-sm text-on-surface-variant">
+                  LATENCY DISTRIBUTION
+                </span>
+                <span className="font-mono text-label-sm text-on-surface tabular-nums">
+                  24ms p50 • 33ms p99
+                </span>
+              </div>
+
+              <svg
+                viewBox="0 0 380 130"
+                className="w-full h-32"
+                role="img"
+                aria-label="Latency distribution curve comparing Detent 24ms spike with LLM-as-a-Judge 500 to 2000ms tail"
+              >
+                <line x1="12" y1="104" x2="368" y2="104" stroke="#E4E4E7" strokeWidth="1" />
+                <line
+                  x1="12"
+                  y1="60"
+                  x2="368"
+                  y2="60"
+                  stroke="#E4E4E7"
+                  strokeDasharray="3 3"
+                  strokeWidth="1"
+                />
+                <path
+                  d="M24 104 C32 104, 38 14, 46 14 C54 14, 60 104, 68 104 Z"
+                  fill="#111315"
+                  opacity="0.9"
+                />
+                <text
+                  x="46"
+                  y="10"
+                  textAnchor="middle"
+                  fill="#111315"
+                  fontSize="10"
+                  fontWeight="600"
+                  fontFamily="DM Mono, monospace"
+                >
+                  Detent 24ms
+                </text>
+                <path
+                  d="M130 104 C165 104, 195 62, 240 62 C285 62, 325 104, 360 104 Z"
+                  fill="#94A3B8"
+                  opacity="0.35"
+                />
+                <path
+                  d="M130 104 C165 104, 195 62, 240 62 C285 62, 325 104, 360 104"
+                  fill="none"
+                  stroke="#64748B"
+                  strokeWidth="1.5"
+                  strokeDasharray="4 3"
+                />
+                <text
+                  x="245"
+                  y="52"
+                  textAnchor="middle"
+                  fill="#64748B"
+                  fontSize="10"
+                  fontFamily="DM Mono, monospace"
+                >
+                  LLM-as-a-Judge (500–2,000ms)
+                </text>
+                <text x="46" y="120" textAnchor="middle" fill="#64748B" fontSize="10" fontFamily="DM Mono, monospace">
+                  24ms
+                </text>
+                <text x="150" y="120" textAnchor="middle" fill="#64748B" fontSize="10" fontFamily="DM Mono, monospace">
+                  500ms
+                </text>
+                <text x="245" y="120" textAnchor="middle" fill="#64748B" fontSize="10" fontFamily="DM Mono, monospace">
+                  1,250ms
+                </text>
+                <text x="345" y="120" textAnchor="middle" fill="#64748B" fontSize="10" fontFamily="DM Mono, monospace">
+                  2,000ms
+                </text>
+              </svg>
+            </div>
+          </div>
+
+          <div className="lg:col-span-7 flex flex-col gap-gutter-md md:gap-gutter-lg">
+            <div className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+                24MS EXECUTION LIFECYCLE
+              </span>
+              <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
+                Five deterministic stages before execution
+              </h2>
+            </div>
+
+            <div className="flex flex-col divide-y divide-outline-variant">
+              {LIFECYCLE_STAGES.map((stage) => (
+                <div
+                  key={stage.step}
+                  className="py-gutter-sm flex items-start justify-between gap-gutter-md md:gap-gutter-lg"
+                >
+                  <div className="flex items-start gap-gutter-sm md:gap-gutter-md">
+                    <span className="font-mono text-label-md text-on-surface-variant pt-0.5 tabular-nums">
+                      {stage.step}
+                    </span>
+                    <div>
+                      <h3 className="font-headline text-title-md text-on-surface">
+                        {stage.title}
+                      </h3>
+                      <p className="font-body text-body-sm text-on-surface-variant">
+                        {stage.description}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="font-mono text-label-sm text-on-surface tabular-nums shrink-0 pt-0.5">
+                    {stage.latency}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Model-Agnostic Ecosystem */}
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section flex flex-col gap-gutter-lg md:gap-gutter-xl">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-gutter-md md:gap-gutter-xl">
+          <div className="max-w-xl flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+              INTEGRATIONS
+            </span>
+            <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
+              Neutral between every model and ledger
+            </h2>
+          </div>
+          <p className="font-body text-body-md text-on-surface-variant max-w-sm">
+            Keep your existing AI stack and payment rails. Detent governs the handoff.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-center border-y border-outline-variant py-gutter-lg md:py-gutter-xl">
+          <div className="lg:col-span-5 flex flex-wrap gap-gutter-sm">
+            {AGENT_PROVIDERS.map((provider) => (
+              <span
+                key={provider}
+                className="px-gutter-md py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant font-title text-title-md text-on-surface"
+              >
+                {provider}
+              </span>
+            ))}
+          </div>
+
+          <div className="lg:col-span-2 flex flex-col items-center justify-center gap-gutter-xs py-gutter-md md:py-gutter-lg px-gutter-md rounded-md bg-primary text-on-primary text-center">
+            <span
+              className="material-symbols-outlined text-headline-md text-on-primary"
+              aria-hidden="true"
+            >
+              verified_user
+            </span>
+            <span className="font-headline text-title-md text-on-primary">Detent Proxy</span>
+          </div>
+
+          <div className="lg:col-span-5 flex flex-wrap gap-gutter-sm lg:justify-end">
+            {FINANCIAL_SYSTEMS.map((system) => (
+              <span
+                key={system}
+                className="px-gutter-md py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant font-title text-title-md text-on-surface"
+              >
+                {system}
+              </span>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Security & Deployment Visual Split */}
+      <section
+        id="deployment"
+        className="bg-surface-container-lowest border-y border-outline-variant py-gutter-xl md:py-section"
+      >
+        <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
+          <div className="lg:col-span-6 order-2 lg:order-1 flex flex-col gap-gutter-lg md:gap-gutter-xl">
+            <div className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+                DEPLOYMENT &amp; COMPLIANCE
+              </span>
+              <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
+                Built for your security perimeter
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-2 gap-gutter-md md:gap-gutter-lg">
+              {DEPLOYMENT_OPTIONS.map((option) => (
+                <div
+                  key={option.title}
+                  className="border-t border-outline-variant pt-gutter-sm md:pt-gutter-md flex flex-col gap-gutter-xs"
+                >
+                  <h3 className="font-title text-title-md text-on-surface">{option.title}</h3>
+                  <p className="font-body text-body-sm text-on-surface-variant">
+                    {option.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 order-1 lg:order-2">
+            <img
+              src="/images/team_collaboration.jpg"
+              alt="Modern glass conference room overlooking a misty skyline"
+              className="w-full h-44 sm:h-72 lg:h-96 object-cover rounded-md md:rounded-lg border border-outline-variant"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Bottom CTA Banner */}
+      <section className="bg-primary text-on-primary py-gutter-xl md:py-section">
+        <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl flex flex-col md:flex-row md:items-center justify-between gap-gutter-md md:gap-gutter-xl">
+          <div className="max-w-2xl flex flex-col gap-gutter-sm">
+            <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-primary text-balance">
+              Deploy deterministic guardrails in one day.
+            </h2>
+            <p className="font-body text-body-md md:text-body-lg text-inverse-on-surface">
+              Schedule a technical walkthrough and see Detent govern your live agent workflows.
+            </p>
+          </div>
+          <Link
+            to="/signup"
+            className="w-full md:w-auto shrink-0 inline-flex items-center justify-center px-gutter-md md:px-gutter-xl py-gutter-sm md:py-gutter-md rounded bg-surface-container-lowest text-on-surface hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change"
+          >
+            Request Access
+          </Link>
+        </div>
+      </section>
+    </div>
+  );
+}

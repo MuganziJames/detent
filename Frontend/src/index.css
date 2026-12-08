@@ -179,3 +179,28 @@
   direction: ltr;
   vertical-align: middle;
 }
+
+@keyframes detent-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-detent-marquee {
+  display: flex;
+  width: max-content;
+  animation: detent-marquee 32s linear infinite;
+}
+
+.animate-detent-marquee:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-detent-marquee {
+    animation: none;
+  }
+}

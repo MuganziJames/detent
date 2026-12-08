@@ -70,8 +70,8 @@ const DEPLOYMENT_OPTIONS = [
     description: 'Full data residency inside banking cores.',
   },
   {
-    title: 'SOC 2 II & HIPAA',
-    description: 'PCI-DSS Level 1 and GDPR ready.',
+    title: 'SOC 2 & HIPAA Ready',
+    description: 'PCI-DSS Level 1 and GDPR ready architecture.',
   },
 ];
 
@@ -108,11 +108,32 @@ export function PlatformPage() {
         </div>
 
         <div className="lg:col-span-6">
-          <img
-            src="/images/platform_layers.jpg"
-            alt="Precision-machined brushed aluminum and obsidian glass architectural layers"
-            className="w-full h-48 sm:h-72 lg:h-96 object-cover rounded-md md:rounded-lg border border-outline-variant shadow-sm md:shadow-md"
-          />
+          <div className="rounded-md md:rounded-lg bg-surface-container-lowest border border-outline-variant shadow-sm md:shadow-md overflow-hidden">
+            <div className="px-gutter-md py-gutter-sm bg-surface-container-low border-b border-outline-variant flex items-center justify-between gap-gutter-sm">
+              <div className="flex items-center gap-gutter-sm">
+                <span className="inline-block w-2.5 h-2.5 rounded-full bg-success" aria-hidden="true" />
+                <span className="font-mono text-mono-sm text-on-surface">detent-policy.yaml</span>
+              </div>
+              <span className="font-mono text-mono-sm text-on-surface-variant tabular-nums">
+                SLA &lt;35ms
+              </span>
+            </div>
+            <pre className="p-gutter-md md:p-gutter-lg font-mono text-mono-sm md:text-mono-md text-on-surface overflow-x-auto leading-relaxed">
+{`policy: POL-STRIPE-REFUND-01
+agent: support_refund_agent
+tool: stripe.refunds.create
+
+rules:
+  max_auto_amount_usd: 2500.00
+  daily_velocity_cap_usd: 15000.00
+  prompt_injection_guard: strict
+
+on_exceed:
+  action: HOLD
+  escalate_to: finance_risk_officer
+  audit_receipt: sha256`}
+            </pre>
+          </div>
         </div>
       </section>
 
@@ -126,6 +147,8 @@ export function PlatformPage() {
             <img
               src="/images/editorial_vault.jpg"
               alt="Minimalist geometric obsidian and frosted glass monoliths"
+              loading="lazy"
+              decoding="async"
               className="w-full h-44 sm:h-60 lg:h-72 object-cover rounded-md md:rounded-lg border border-outline-variant"
             />
 
@@ -192,7 +215,7 @@ export function PlatformPage() {
                   fontSize="10"
                   fontFamily="DM Mono, monospace"
                 >
-                  LLM-as-a-Judge (500–2,000ms)
+                  LLM-as-a-Judge (500-2,000ms)
                 </text>
                 <text x="46" y="120" textAnchor="middle" fill="#64748B" fontSize="10" fontFamily="DM Mono, monospace">
                   24ms
@@ -335,9 +358,87 @@ export function PlatformPage() {
             <img
               src="/images/team_collaboration.jpg"
               alt="Modern glass conference room overlooking a misty skyline"
+              loading="lazy"
+              decoding="async"
               className="w-full h-44 sm:h-72 lg:h-96 object-cover rounded-md md:rounded-lg border border-outline-variant"
             />
           </div>
+        </div>
+      </section>
+
+      {/* Side-by-Side Comparison Matrix */}
+      <section
+        id="comparison"
+        className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section flex flex-col gap-gutter-lg"
+      >
+        <div className="max-w-2xl flex flex-col gap-gutter-xs">
+          <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+            ARCHITECTURE COMPARISON
+          </span>
+          <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
+            Detent vs. Prompt Firewalls, Observability &amp; LLM-as-a-Judge
+          </h2>
+        </div>
+
+        <div className="overflow-x-auto rounded-md bg-surface-container-lowest border border-outline-variant">
+          <table className="w-full text-left border-collapse min-w-[680px]">
+            <thead>
+              <tr className="bg-surface-container-low border-b border-outline-variant">
+                <th className="p-gutter-md font-label text-label-md text-on-surface-variant">
+                  Capability
+                </th>
+                <th className="p-gutter-md font-label text-label-md text-on-surface">
+                  Detent Proxy
+                </th>
+                <th className="p-gutter-md font-label text-label-md text-on-surface-variant">
+                  Prompt Firewalls
+                </th>
+                <th className="p-gutter-md font-label text-label-md text-on-surface-variant">
+                  Observability Tools
+                </th>
+                <th className="p-gutter-md font-label text-label-md text-on-surface-variant">
+                  LLM-as-a-Judge
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant font-body text-body-sm">
+              <tr>
+                <td className="p-gutter-md font-title text-on-surface">Inline Blocking</td>
+                <td className="p-gutter-md text-on-surface font-label">Yes (fail-closed)</td>
+                <td className="p-gutter-md text-on-surface-variant">Text only</td>
+                <td className="p-gutter-md text-on-surface-variant">No (post-hoc logs)</td>
+                <td className="p-gutter-md text-on-surface-variant">Slow / probabilistic</td>
+              </tr>
+              <tr>
+                <td className="p-gutter-md font-title text-on-surface">Median Latency</td>
+                <td className="p-gutter-md font-mono text-on-surface">24ms p50</td>
+                <td className="p-gutter-md font-mono text-on-surface-variant">40-120ms</td>
+                <td className="p-gutter-md font-mono text-on-surface-variant">Async</td>
+                <td className="p-gutter-md font-mono text-on-surface-variant">500-2,000ms</td>
+              </tr>
+              <tr>
+                <td className="p-gutter-md font-title text-on-surface">Hard Dollar &amp; Velocity Caps</td>
+                <td className="p-gutter-md text-on-surface font-label">Deterministic YAML/CEL</td>
+                <td className="p-gutter-md text-on-surface-variant">No</td>
+                <td className="p-gutter-md text-on-surface-variant">Alerts only</td>
+                <td className="p-gutter-md text-on-surface-variant">Can hallucinate</td>
+              </tr>
+              <tr>
+                <td className="p-gutter-md font-title text-on-surface">Human Approval &amp; Rollback</td>
+                <td className="p-gutter-md text-on-surface font-label">Built-in HOLD + Undo</td>
+                <td className="p-gutter-md text-on-surface-variant">No</td>
+                <td className="p-gutter-md text-on-surface-variant">No</td>
+                <td className="p-gutter-md text-on-surface-variant">No</td>
+              </tr>
+              <tr>
+                <td className="p-gutter-md font-title text-on-surface">Signed Audit Receipts</td>
+                <td className="p-gutter-md text-on-surface font-label">Ed25519 + SHA-256</td>
+                <td className="p-gutter-md text-on-surface-variant">Basic logs</td>
+                <td className="p-gutter-md text-on-surface-variant">Trace logs</td>
+                <td className="p-gutter-md text-on-surface-variant">Unverified text</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
 

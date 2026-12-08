@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { DetentLogo } from '../components/DetentLogo';
 
 export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -16,11 +18,7 @@ export function LoginPage() {
     <div className="min-h-screen flex flex-col items-center justify-center px-gutter-md md:p-gutter-lg pt-20 md:pt-24 pb-gutter-lg bg-surface">
       <div className="w-full max-w-md bg-surface-container-lowest rounded-md border border-outline-variant p-gutter-lg md:p-gutter-xl shadow-sm md:shadow-md flex flex-col gap-gutter-md md:gap-gutter-lg">
         <div className="flex flex-col items-center text-center gap-gutter-sm">
-          <img
-            src="/images/logoD.jpg"
-            alt="Detent logo"
-            className="w-10 h-10 rounded object-cover shrink-0 border border-outline-variant"
-          />
+          <DetentLogo className="w-10 h-10" />
           <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
             Sign in to Detent
           </h1>
@@ -72,13 +70,14 @@ export function LoginPage() {
                 >
                   Password
                 </label>
-                <a
-                  href="#forgot"
-                  className="font-label text-label-sm text-on-surface-variant hover:text-on-surface"
+                <button
+                  type="button"
+                  onClick={() => setResetSent(true)}
+                  className="font-label text-label-sm text-on-surface-variant hover:text-on-surface cursor-pointer"
                 >
                   <span className="md:hidden">Forgot?</span>
                   <span className="hidden md:inline">Forgot password?</span>
-                </a>
+                </button>
               </div>
               <input
                 id="login-password"
@@ -90,6 +89,16 @@ export function LoginPage() {
                 className="w-full rounded border border-outline-variant bg-surface-container-lowest px-gutter-sm py-gutter-sm font-body text-body-md text-on-surface focus:border-primary focus:outline-none"
               />
             </div>
+
+            {resetSent && (
+              <p className="font-body text-body-sm text-on-surface-variant bg-surface-container-low p-gutter-sm rounded border border-outline-variant">
+                Enter your work email and contact your workspace admin or{' '}
+                <Link to="/signup" className="text-primary underline">
+                  request access
+                </Link>{' '}
+                to reset SSO credentials.
+              </p>
+            )}
 
             <button
               type="submit"

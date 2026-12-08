@@ -3,7 +3,11 @@ import { Layout } from './components/Layout';
 import { HomePage } from './pages/HomePage';
 import { PlatformPage } from './pages/PlatformPage';
 import { FeaturesPage } from './pages/FeaturesPage';
+import { DocsPage } from './pages/DocsPage';
 import { ResourcesPage } from './pages/ResourcesPage';
+import { ArticlePage } from './pages/ArticlePage';
+import { SolutionPage } from './pages/SolutionPage';
+import { SecurityPage } from './pages/SecurityPage';
 import { CareersPage } from './pages/CareersPage';
 import { AboutPage } from './pages/AboutPage';
 import { LoginPage } from './pages/LoginPage';
@@ -17,7 +21,14 @@ export function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/platform" element={<PlatformPage />} />
           <Route path="/features" element={<FeaturesPage />} />
-          <Route path="/resources" element={<ResourcesPage />} />
+          <Route path="/docs" element={<Navigate to="/docs/introduction" replace />} />
+          <Route path="/docs/:slug" element={<DocsPage />} />
+          <Route path="/research" element={<ResourcesPage />} />
+          <Route path="/research/:slug" element={<ArticlePage />} />
+          <Route path="/resources" element={<Navigate to="/research" replace />} />
+          <Route path="/solutions" element={<Navigate to="/solutions/fintech" replace />} />
+          <Route path="/solutions/:industry" element={<SolutionPage />} />
+          <Route path="/security" element={<SecurityPage />} />
           <Route path="/careers" element={<CareersPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/login" element={<LoginPage />} />

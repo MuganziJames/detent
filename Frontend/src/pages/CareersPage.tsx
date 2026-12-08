@@ -20,31 +20,31 @@ const OPEN_ROLES = [
     id: 'staff-distributed-systems',
     department: 'ENGINEERING',
     title: 'Staff Distributed Systems Engineer',
-    location: 'San Francisco • Full-time',
+    location: 'Remote • Full-time',
   },
   {
     id: 'senior-gateway-infra',
     department: 'ENGINEERING',
     title: 'Senior Gateway Infrastructure Engineer',
-    location: 'New York or San Francisco • Full-time',
+    location: 'Remote • Full-time',
   },
   {
     id: 'ai-security-researcher',
     department: 'SECURITY RESEARCH',
     title: 'AI Security Researcher',
-    location: 'New York • Full-time',
+    location: 'Remote • Full-time',
   },
   {
     id: 'senior-product-designer',
     department: 'PRODUCT & DESIGN',
     title: 'Senior Product Designer',
-    location: 'San Francisco • Full-time',
+    location: 'Remote • Full-time',
   },
   {
     id: 'solutions-architect-finserv',
     department: 'GO-TO-MARKET',
-    title: 'Solutions Architect  Financial Services',
-    location: 'New York • Full-time',
+    title: 'Solutions Architect, Financial Services',
+    location: 'Remote • Full-time',
   },
 ];
 
@@ -76,9 +76,9 @@ export function CareersPage() {
 
   return (
     <div className="pt-14 md:pt-20">
-      {/* Studio Split Hero */}
-      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
-        <div className="lg:col-span-6 flex flex-col gap-gutter-md">
+      {/* Single-Column Editorial Hero */}
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section">
+        <div className="max-w-3xl flex flex-col gap-gutter-md">
           <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
             CAREERS AT DETENT
           </span>
@@ -87,7 +87,7 @@ export function CareersPage() {
           </h1>
           <p className="font-body text-body-md md:text-body-lg text-on-surface-variant max-w-prose text-pretty">
             A senior team of distributed systems engineers, AI security researchers, and designers
-            in San Francisco and New York.
+            building deterministic guardrails for enterprise AI.
           </p>
           <div className="pt-gutter-xs md:pt-gutter-sm">
             <a
@@ -98,14 +98,6 @@ export function CareersPage() {
             </a>
           </div>
         </div>
-
-        <div className="lg:col-span-6">
-          <img
-            src="/images/careers_studio.jpg"
-            alt="Sunlit San Francisco design and engineering studio"
-            className="w-full h-48 sm:h-72 lg:h-96 object-cover rounded-md md:rounded-lg border border-outline-variant shadow-sm md:shadow-md"
-          />
-        </div>
       </section>
 
       {/* Culture & NYC Hub Visual Split + Open Principles */}
@@ -115,6 +107,8 @@ export function CareersPage() {
             <img
               src="/images/team_collaboration.jpg"
               alt="Modern glass conference room in New York overlooking the skyline"
+              loading="lazy"
+              decoding="async"
               className="w-full h-44 sm:h-64 lg:h-80 object-cover rounded-md md:rounded-lg border border-outline-variant"
             />
           </div>
@@ -161,7 +155,7 @@ export function CareersPage() {
             </h2>
           </div>
           <span className="font-body text-body-sm md:text-body-md text-on-surface-variant">
-            Top-decile equity • 100% health • SF &amp; NYC studios
+            Competitive equity • 100% health • Remote-first
           </span>
         </div>
 

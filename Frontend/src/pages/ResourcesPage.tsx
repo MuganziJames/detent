@@ -1,89 +1,33 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { RESEARCH_ARTICLES, type ArticleCategory } from '../data/research';
 
-type ResourceCategory = 'all' | 'report' | 'architecture' | 'compliance';
+type ResourceFilter = 'all' | ArticleCategory;
 
-interface Publication {
-  id: string;
-  category: Exclude<ResourceCategory, 'all'>;
-  meta: string;
-  title: string;
-  description: string;
-  cta: string;
-}
-
-const PUBLICATIONS: Publication[] = [
-  {
-    id: 'agent-liability-gap',
-    category: 'report',
-    meta: 'REPORT • 8 MIN READ',
-    title: 'Agent Liability Gap',
-    description: 'Why write-access requires a dedicated verification proxy.',
-    cta: 'Read report',
-  },
-  {
-    id: 'zero-ripout-gateway',
-    category: 'architecture',
-    meta: 'ARCHITECTURE • 6 MIN READ',
-    title: 'Zero-Ripout Gateway',
-    description: 'Add deterministic guardrails in one day without prompt changes.',
-    cta: 'Read guide',
-  },
-  {
-    id: 'soc2-hipaa-audits',
-    category: 'compliance',
-    meta: 'COMPLIANCE • 5 MIN READ',
-    title: 'SOC 2 & HIPAA Audits',
-    description: 'Checklist for Risk Officers moving agents into production.',
-    cta: 'Read checklist',
-  },
-  {
-    id: 'ticket-prompt-injections',
-    category: 'report',
-    meta: 'REPORT • 7 MIN READ',
-    title: 'Ticket Prompt Injections',
-    description: 'How hidden instructions hide inside attachments and invoices.',
-    cta: 'Read report',
-  },
-  {
-    id: 'banking-rollbacks',
-    category: 'architecture',
-    meta: 'ARCHITECTURE • 9 MIN READ',
-    title: 'Banking Rollbacks',
-    description: 'Designing reversible workflows across core payment rails.',
-    cta: 'Read guide',
-  },
-  {
-    id: 'board-ai-risk-reporting',
-    category: 'compliance',
-    meta: 'COMPLIANCE • 6 MIN READ',
-    title: 'Board AI Risk Reporting',
-    description: 'Governance frameworks for Chief Risk Officers and audit committees.',
-    cta: 'Read framework',
-  },
-];
-
-const FILTER_TABS: { value: ResourceCategory; label: string }[] = [
+const FILTER_TABS: { value: ResourceFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'report', label: 'Reports' },
   { value: 'architecture', label: 'Architecture' },
   { value: 'compliance', label: 'Compliance' },
 ];
 
-const IMPACT_METRICS = [
-  { value: '$4.2B+', label: 'Autonomous transaction volume protected', tabular: true },
-  { value: '14,200+', label: 'Anomalous payouts paused before execution', tabular: true },
-  { value: '1 Day', label: 'Average time to live production guardrails', tabular: false },
+const ARCHITECTURE_METRICS = [
+  { value: '<35ms', label: 'Target median verification latency SLA', tabular: true },
+  { value: '100%', label: 'Cryptographic SHA-256 audit receipt coverage', tabular: true },
+  { value: '1 Day', label: 'Zero-ripout MCP gateway deployment', tabular: false },
 ];
 
 export function ResourcesPage() {
-  const [activeFilter, setActiveFilter] = useState<ResourceCategory>('all');
+  const [activeFilter, setActiveFilter] = useState<ResourceFilter>('all');
   const [email, setEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
 
-  const filteredPublications =
+  const filteredArticles =
     activeFilter === 'all'
-      ? PUBLICATIONS
-      : PUBLICATIONS.filter((pub) => pub.category === activeFilter);
+      ? RESEARCH_ARTICLES
+      : RESEARCH_ARTICLES.filter((article) => article.category === activeFilter);
+
+  const featured = RESEARCH_ARTICLES[0];
 
   function handleSubscribe(e: FormEvent) {
     e.preventDefault();
@@ -94,67 +38,64 @@ export function ResourcesPage() {
 
   return (
     <div className="pt-14 md:pt-20">
-      {/* Editorial Split Hero */}
-      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
-        <div className="lg:col-span-6 flex flex-col gap-gutter-md">
+      {/* Single-Column Editorial Hero */}
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section">
+        <div className="max-w-3xl flex flex-col gap-gutter-md">
           <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
-            RESOURCES &amp; RESEARCH
+            RESEARCH &amp; FIELD NOTES
           </span>
           <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-on-surface text-balance">
             Field notes on governing autonomous AI.
           </h1>
           <p className="font-body text-body-md md:text-body-lg text-on-surface-variant text-pretty">
-            Reports, architecture guides, and compliance frameworks for engineering and risk
-            leaders.
+            Technical reports, architecture guides, and compliance checklists for engineering and
+            risk leaders. Looking for SDK or MCP specs?{' '}
+            <Link to="/docs" className="text-primary underline">
+              Visit Developer Docs
+            </Link>
+            .
           </p>
-        </div>
-        <div className="lg:col-span-6">
-          <img
-            src="/images/resources_journal.jpg"
-            alt="Minimalist concrete research library with morning sunlight"
-            className="w-full h-44 sm:h-64 lg:h-80 object-cover rounded-md md:rounded-lg border border-outline-variant shadow-sm md:shadow-md"
-          />
         </div>
       </section>
 
-      {/* Featured Report Split */}
+      {/* Featured Report Card */}
       <section className="bg-surface-container-lowest border-y border-outline-variant py-gutter-xl md:py-section">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
-          <div className="lg:col-span-5">
-            <img
-              src="/images/editorial_vault.jpg"
-              alt="Minimalist geometric obsidian and frosted glass monoliths"
-              className="w-full h-44 sm:h-60 lg:h-72 object-cover rounded-md md:rounded-lg border border-outline-variant"
-            />
-          </div>
           <div className="lg:col-span-7 flex flex-col gap-gutter-sm md:gap-gutter-md">
             <span className="font-label text-label-sm text-on-surface-variant">
-              FEATURED REPORT • 8 MIN READ
+              FEATURED {featured.meta}
             </span>
             <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface text-balance">
-              The 2026 Enterprise Agent Liability Gap
+              {featured.title}
             </h2>
             <p className="font-body text-body-md md:text-body-lg text-on-surface-variant text-pretty">
-              Why granting write-access to probabilistic models creates financial exposureand how
-              institutions close it.
+              {featured.summary}
             </p>
             <div className="pt-gutter-xs">
-              <a
-                href="#documentation"
+              <Link
+                to={`/research/${featured.slug}`}
                 className="w-full sm:w-auto inline-flex items-center justify-center px-gutter-md md:px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-container font-label text-label-md md:text-label-lg transition-colors duration-state-change"
               >
                 Read Full Report
-              </a>
+              </Link>
             </div>
+          </div>
+
+          <div className="lg:col-span-5 p-gutter-md md:p-gutter-lg rounded-md bg-surface border border-outline-variant flex flex-col gap-gutter-sm">
+            <span className="font-label text-label-sm text-on-surface uppercase tracking-wider">
+              Inside This Report
+            </span>
+            <ul className="list-disc pl-5 flex flex-col gap-gutter-xs font-body text-body-sm text-on-surface-variant">
+              {featured.takeaways.map((point) => (
+                <li key={point}>{point}</li>
+              ))}
+            </ul>
           </div>
         </div>
       </section>
 
-      {/* Filterable Open Editorial Library */}
-      <section
-        id="documentation"
-        className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section flex flex-col gap-gutter-lg md:gap-gutter-xl"
-      >
+      {/* Filterable Publications Library */}
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section flex flex-col gap-gutter-lg md:gap-gutter-xl">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-gutter-md border-b border-outline-variant pb-gutter-md">
           <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
             Latest publications
@@ -173,10 +114,11 @@ export function ResourcesPage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveFilter(tab.value)}
-                  className={`px-gutter-md py-gutter-xs rounded font-label text-label-md transition-colors duration-state-change cursor-pointer ${active
+                  className={`px-gutter-md py-gutter-xs rounded font-label text-label-md transition-colors duration-state-change cursor-pointer ${
+                    active
                       ? 'bg-primary text-on-primary'
                       : 'bg-surface-container-lowest text-on-surface-variant border border-outline-variant hover:text-on-surface'
-                    }`}
+                  }`}
                 >
                   {tab.label}
                 </button>
@@ -186,41 +128,42 @@ export function ResourcesPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg md:gap-gutter-xl">
-          {filteredPublications.map((pub) => (
+          {filteredArticles.map((article) => (
             <article
-              key={pub.id}
+              key={article.slug}
               className="border-t border-outline-variant pt-gutter-md flex flex-col justify-between gap-gutter-md"
             >
               <div className="flex flex-col gap-gutter-xs">
                 <span className="font-label text-label-sm text-on-surface-variant">
-                  {pub.meta}
+                  {article.meta}
                 </span>
                 <h3 className="font-title text-title-md md:text-title-lg text-on-surface">
-                  {pub.title}
+                  {article.title}
                 </h3>
                 <p className="font-body text-body-sm md:text-body-md text-on-surface-variant">
-                  {pub.description}
+                  {article.summary}
                 </p>
               </div>
-              <a
-                href={`#${pub.id}`}
+              <Link
+                to={`/research/${article.slug}`}
                 className="font-label text-label-md text-on-surface underline w-fit"
               >
-                {pub.cta}
-              </a>
+                {article.cta}
+              </Link>
             </article>
           ))}
         </div>
       </section>
 
-      {/* Impact Metrics Strip */}
+      {/* Architecture Readiness Metrics */}
       <section className="bg-surface-container-lowest border-t border-outline-variant py-gutter-xl md:py-section">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl grid grid-cols-1 sm:grid-cols-3 gap-gutter-lg md:gap-gutter-xl">
-          {IMPACT_METRICS.map((metric) => (
+          {ARCHITECTURE_METRICS.map((metric) => (
             <div key={metric.label} className="flex flex-col gap-gutter-xs">
               <span
-                className={`font-headline text-display-lg-mobile md:text-display-lg text-on-surface ${metric.tabular ? 'tabular-nums' : ''
-                  }`}
+                className={`font-headline text-display-lg-mobile md:text-display-lg text-on-surface ${
+                  metric.tabular ? 'tabular-nums' : ''
+                }`}
               >
                 {metric.value}
               </span>

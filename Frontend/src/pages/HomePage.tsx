@@ -6,6 +6,16 @@ import { RESEARCH_ARTICLES } from '../data/research';
 
 const AGENT_STACKS = [
   {
+    name: 'MCP',
+    mark: (
+      <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
+        <rect x="4" y="5" width="6" height="6" rx="1" stroke="currentColor" strokeWidth="1.75" />
+        <rect x="14" y="13" width="6" height="6" rx="1" stroke="currentColor" strokeWidth="1.75" />
+        <path d="M10 8h4a2 2 0 0 1 2 2v3" stroke="currentColor" strokeWidth="1.75" />
+      </svg>
+    ),
+  },
+  {
     name: 'OpenAI',
     mark: (
       <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
@@ -18,17 +28,10 @@ const AGENT_STACKS = [
     name: 'Anthropic',
     mark: (
       <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
-        <path d="M13.8 5L19 19h-2.6l-1.2-3.4H8.8L7.6 19H5L10.2 5h3.6zM9.6 13.2h4.8L12 6.8l-2.4 6.4z" fill="currentColor" />
-      </svg>
-    ),
-  },
-  {
-    name: 'MCP',
-    mark: (
-      <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
-        <rect x="4" y="5" width="6" height="6" rx="1" stroke="currentColor" strokeWidth="1.75" />
-        <rect x="14" y="13" width="6" height="6" rx="1" stroke="currentColor" strokeWidth="1.75" />
-        <path d="M10 8h4a2 2 0 0 1 2 2v3" stroke="currentColor" strokeWidth="1.75" />
+        <path
+          d="M13.8 5L19 19h-2.6l-1.2-3.4H8.8L7.6 19H5L10.2 5h3.6zM9.6 13.2h4.8L12 6.8l-2.4 6.4z"
+          fill="currentColor"
+        />
       </svg>
     ),
   },
@@ -39,16 +42,12 @@ const AGENT_STACKS = [
         <circle cx="6" cy="7" r="2.5" stroke="currentColor" strokeWidth="1.75" />
         <circle cx="18" cy="7" r="2.5" stroke="currentColor" strokeWidth="1.75" />
         <circle cx="12" cy="17" r="2.5" stroke="currentColor" strokeWidth="1.75" />
-        <path d="M8.5 7h7M7.2 9.2l3.6 5.6M16.8 9.2l-3.6 5.6" stroke="currentColor" strokeWidth="1.5" opacity="0.65" />
-      </svg>
-    ),
-  },
-  {
-    name: 'Stripe',
-    mark: (
-      <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
-        <rect x="3.5" y="5.5" width="17" height="13" rx="2" stroke="currentColor" strokeWidth="1.75" />
-        <path d="M3.5 10h17" stroke="currentColor" strokeWidth="1.75" />
+        <path
+          d="M8.5 7h7M7.2 9.2l3.6 5.6M16.8 9.2l-3.6 5.6"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          opacity="0.65"
+        />
       </svg>
     ),
   },
@@ -63,6 +62,33 @@ const AGENT_STACKS = [
     ),
   },
   {
+    name: 'Stripe',
+    mark: (
+      <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
+        <rect x="3.5" y="5.5" width="17" height="13" rx="2" stroke="currentColor" strokeWidth="1.75" />
+        <path d="M3.5 10h17" stroke="currentColor" strokeWidth="1.75" />
+      </svg>
+    ),
+  },
+  {
+    name: 'Adyen',
+    mark: (
+      <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
+        <path d="M5 17L12 5l7 12H5z" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" />
+        <path d="M9 17l3-5 3 5" stroke="currentColor" strokeWidth="1.5" opacity="0.6" />
+      </svg>
+    ),
+  },
+  {
+    name: 'Deel',
+    mark: (
+      <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="7.5" stroke="currentColor" strokeWidth="1.75" />
+        <path d="M9.5 8.5h3a3.5 3.5 0 0 1 0 7h-3v-7z" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+    ),
+  },
+  {
     name: 'NetSuite',
     mark: (
       <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
@@ -72,9 +98,17 @@ const AGENT_STACKS = [
       </svg>
     ),
   },
+  {
+    name: 'SAP',
+    mark: (
+      <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
+        <path d="M3.5 6.5h17l-5 11h-12v-11z" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
 ];
 
-type ProductStageKey = 'intercept' | 'verify' | 'control' | 'prove';
+type ProductStageKey = 'connect' | 'verify-state' | 'coordinate' | 'prove';
 
 const PRODUCT_STAGES: {
   key: ProductStageKey;
@@ -86,135 +120,241 @@ const PRODUCT_STAGES: {
   linkLabel: string;
 }[] = [
     {
-      key: 'intercept',
-      label: '1. Intercept',
-      headline: 'Drop in front of any MCP server or SDK tool in one line.',
+      key: 'connect',
+      label: '1. Connect',
+      headline: 'Register any MCP server or HTTP API with a declarative manifest.',
       description:
-        'No prompt rewrites or model migrations. Detent terminates mTLS at your VPC sidecar and parses every outbound JSON-RPC or SDK tool call in ~2ms.',
+        'Detent is vendor-agnostic by design. Wrap any internal service, ERP, or global payment rail, declaring its idempotency key, reversibility class, and reconciliation endpoint without rewriting your agents.',
       tabs: [
         {
-          label: 'mcp-config.json',
-          lang: 'json',
-          code: `{
-  "mcpServers": {
-    "stripe": {
-      "url": "https://proxy.detent.internal/mcp/stripe",
-      "headers": { "X-Detent-Policy": "POL-FIN-REFUNDS" }
-    }
-  }
-}`,
-        },
-        {
-          label: 'agent-tools.ts',
-          lang: 'ts',
-          code: `import { detent } from "@detent/sdk";
-
-export const issueRefund = detent.guard(
-  { policy: "POL-FIN-REFUNDS", tool: "stripe.create_refund" },
-  async (params: { charge_id: string; amount_usd: number }) =>
-    stripe.refunds.create({
-      charge: params.charge_id,
-      amount: Math.round(params.amount_usd * 100),
-    })
-);`,
+          label: 'tool-manifest.yaml',
+          lang: 'yaml',
+          code: `tool: payments.issue_refund
+upstream: https://api.payments.internal/v1/refunds
+reversibility: compensatable
+idempotency_header: Idempotency-Key
+reconcile_endpoint: GET /v1/refunds/by-key/{idempotency_key}
+compensate_tool: payments.void_or_reverse_refund
+required_state:
+  - source: orders_db
+    max_age_ms: 5000
+  - source: billing_ledger
+    max_age_ms: 2000`,
         },
       ],
       linkTo: '/docs/mcp-proxy',
       linkLabel: 'See connection modes',
     },
     {
-      key: 'verify',
-      label: '2. Verify',
-      headline: 'Enforce deterministic YAML rules + local ONNX injection scans.',
+      key: 'verify-state',
+      label: '2. Verify State',
+      headline: 'Evaluate deterministic CEL policies against fresh, versioned business state.',
       description:
-        'AI agents guess. Your financial rules should not. Detent checks hard dollar ceilings, 24h velocity caps, and hidden ticket prompt injections concurrently.',
+        'Instead of inspecting isolated payloads, Detent joins live cross-system snapshots, enforcing per-source freshness limits and failing closed if critical state is stale.',
       tabs: [
         {
-          label: 'policies/stripe-refunds.yaml',
+          label: 'policies/refund-control.cel',
           lang: 'yaml',
-          code: `version: "1.0"
-policy_id: POL-FIN-REFUNDS
-target_tool: "stripe.create_refund"
+          code: `policy_id: POL-GLOBAL-REFUNDS@v4
+target_tool: payments.issue_refund
+fail_closed_on_stale_state: true
 
-rules:
-  - id: hard_amount_ceiling
-    condition: "payload.amount_usd > 10000"
-    verdict: BLOCK
+invariants:
+  - id: delivery_and_margin_check
+    expr: >
+      state.order.status == "delivered" &&
+      input.amount <= state.invoice.refundable_balance &&
+      (state.customer.refunds_30d_total + input.amount) <= 2500
+    on_fail: DENY
 
-  - id: high_value_human_escalation
-    condition: "payload.amount_usd > 1000"
-    verdict: HOLD
-    approvers: ["finance-ops@company.com"]
-
-  - id: semantic_injection_block
-    onnx_classifier: "prompt_injection_v2"
-    threshold: 0.88
-    verdict: BLOCK`,
+  - id: dual_control_threshold
+    expr: input.amount > 1000
+    on_match: REQUIRE_APPROVAL
+    approvers: ["treasury-ops"]`,
         },
       ],
       linkTo: '/docs/policies',
       linkLabel: 'Explore policy syntax',
     },
     {
-      key: 'control',
-      label: '3. Control',
-      headline: 'Pause risky payouts for manager click or roll back in one click.',
+      key: 'coordinate',
+      label: '3. Coordinate',
+      headline: 'Durable execution, timeout reconciliation, and explicit compensation.',
       description:
-        'Calls between $1,000 and $10,000 pause cleanly in a HOLD queue routed to Slack or the web console. Committed writes pair with compensating undo hooks.',
+        'High-stakes actions run inside a durable state machine. If an upstream API times out, Detent reconciles before retrying. Reversible actions execute declared compensation contracts; irreversible steps require pre-commit approval.',
       tabs: [
         {
-          label: 'hold-event.json',
+          label: 'execution-state.json',
           lang: 'json',
           code: `{
-  "tx_id": "tx_4b19c30e",
-  "verdict": "HOLD",
-  "agent_id": "support_refund_agent",
-  "tool": "stripe.create_refund",
-  "payload": { "charge_id": "ch_4410", "amount_usd": 4850 },
-  "rule": "high_value_human_escalation",
-  "channel": "slack:#payout-approvals"
+  "execution_id": "exec_01JFD9A4",
+  "tool": "treasury.execute_payout",
+  "reversibility": "compensatable",
+  "idempotency_key": "idem_8821c0e4",
+  "state": "UNKNOWN_OUTCOME",
+  "next_action": "reconcile_upstream_before_retry",
+  "compensation_contract": "treasury.reverse_payout"
 }`,
-        },
-        {
-          label: 'rollback-hooks.yaml',
-          lang: 'yaml',
-          code: `compensating_actions:
-  stripe.create_refund:
-    undo_tool: "stripe.cancel_refund"
-    map_args:
-      refund_id: "response.id"
-    window_seconds: 3600`,
         },
       ],
       linkTo: '/docs/approvals-rollback',
-      linkLabel: 'See approvals & rollback',
+      linkLabel: 'See durable coordination',
     },
     {
       key: 'prove',
       label: '4. Prove',
-      headline: 'Cryptographic SHA-256 receipts for every single verdict.',
+      headline: 'Independently verifiable decision records, not just logs.',
       description:
-        'Every ALLOW, HOLD, and BLOCK decision is signed with Ed25519 and hash-chained so SOC 2, HIPAA, and PCI-DSS auditors can verify every agent action offline.',
+        'Every decision preserves redacted state evidence, source versions, policy version, inputs, and outcome inside an Ed25519-signed, hash-chained record so auditors can replay and verify why an action was allowed or denied.',
       tabs: [
         {
-          label: 'audit-receipt.json',
+          label: 'decision-record.json',
           lang: 'json',
           code: `{
-  "tx_id": "tx_9f82a10c",
-  "timestamp": "2026-12-08T10:14:22.412Z",
-  "tool": "stripe.create_refund",
-  "verdict": "BLOCK",
-  "rule": "hard_amount_ceiling",
-  "policy": "POL-FIN-REFUNDS@v4",
-  "latency_ms": 24,
+  "decision_id": "dec_9f82a10c",
+  "tool": "payments.issue_refund",
+  "policy": "POL-GLOBAL-REFUNDS@v4",
+  "state_evidence": [
+    { "source": "orders_db", "version": "lsn:449182", "freshness_ms": 420 },
+    { "source": "billing_ledger", "version": "v8821", "freshness_ms": 180 }
+  ],
+  "verdict": "DENIED",
+  "reason": "stale_or_exceeds_refundable_balance",
   "prev_hash": "8c14b20f9e3a41d7...91e0",
-  "receipt_sha256": "9f82a10c4e8b71d3...f49a",
+  "record_sha256": "9f82a10c4e8b71d3...f49a",
   "signature": "ed25519:4d71c9a0e2b8...7c12"
 }`,
         },
       ],
       linkTo: '/docs/audit-receipts',
-      linkLabel: 'Inspect audit receipts',
+      linkLabel: 'Inspect decision records',
+    },
+  ];
+
+type SimulatorScenarioKey = 'valid' | 'stale' | 'velocity' | 'timeout';
+
+const SIMULATOR_SCENARIOS: {
+  key: SimulatorScenarioKey;
+  label: string;
+  badge: string;
+  badgeClass: string;
+  summary: string;
+  toolCall: string;
+  stateChecks: { source: string; detail: string; status: 'PASS' | 'FAIL' | 'WARN' }[];
+  recordTab: CodeTab;
+}[] = [
+    {
+      key: 'valid',
+      label: 'Valid Payout',
+      badge: 'COMMITTED',
+      badgeClass: 'bg-success-container text-on-success-container',
+      summary:
+        'All state snapshots are within freshness bounds, policy invariants pass, and the idempotent payout commits with a signed decision record.',
+      toolCall: 'payments.issue_refund({ invoice_id: "inv_4410", amount: 420, currency: "USD" })',
+      stateChecks: [
+        { source: 'orders_db', detail: 'status: "delivered" · age: 310ms (<= 5000ms)', status: 'PASS' },
+        { source: 'billing_ledger', detail: 'refundable_balance: 1200 · age: 140ms (<= 2000ms)', status: 'PASS' },
+        { source: 'POL-GLOBAL-REFUNDS@v4', detail: 'delivery_and_margin_check satisfied', status: 'PASS' },
+      ],
+      recordTab: {
+        label: 'decision-record.json',
+        lang: 'json',
+        code: `{
+  "decision_id": "dec_3a18d44f",
+  "tool": "payments.issue_refund",
+  "policy": "POL-GLOBAL-REFUNDS@v4",
+  "idempotency_key": "idem_3a18d44f",
+  "verdict": "COMMITTED",
+  "state_evidence": [
+    { "source": "orders_db", "version": "lsn:449190", "freshness_ms": 310 },
+    { "source": "billing_ledger", "version": "v8824", "freshness_ms": 140 }
+  ],
+  "signature": "ed25519:7a91e4c0...31b2"
+}`,
+      },
+    },
+    {
+      key: 'stale',
+      label: 'Stale ERP State',
+      badge: 'DENIED · FAIL-CLOSED',
+      badgeClass: 'bg-error-container text-on-error-container',
+      summary:
+        'The billing ledger replica lags beyond its 2,000ms freshness budget. Detent refuses to evaluate against stale balances and fails closed.',
+      toolCall: 'payments.issue_refund({ invoice_id: "inv_8921", amount: 850, currency: "USD" })',
+      stateChecks: [
+        { source: 'orders_db', detail: 'status: "delivered" · age: 420ms (<= 5000ms)', status: 'PASS' },
+        { source: 'billing_ledger', detail: 'age: 6420ms > max_age_ms (2000ms)', status: 'FAIL' },
+        { source: 'fail_closed_on_stale_state', detail: 'Execution halted before upstream call', status: 'FAIL' },
+      ],
+      recordTab: {
+        label: 'decision-record.json',
+        lang: 'json',
+        code: `{
+  "decision_id": "dec_8b40e21a",
+  "tool": "payments.issue_refund",
+  "policy": "POL-GLOBAL-REFUNDS@v4",
+  "verdict": "DENIED",
+  "reason": "stale_state:billing_ledger_exceeded_2000ms",
+  "state_evidence": [
+    { "source": "billing_ledger", "version": "v8819", "freshness_ms": 6420 }
+  ],
+  "signature": "ed25519:2c88a1f4...90d1"
+}`,
+      },
+    },
+    {
+      key: 'velocity',
+      label: 'Cross-Rail Velocity Breach',
+      badge: 'DENIED',
+      badgeClass: 'bg-error-container text-on-error-container',
+      summary:
+        'Combined refunds across Stripe and Adyen push the 30-day customer total above the $2,500 invariant. Blocked before any rail is called.',
+      toolCall: 'payments.issue_refund({ customer_id: "cus_719", amount: 900, currency: "USD" })',
+      stateChecks: [
+        { source: 'billing_ledger', detail: 'refunds_30d_total: 1850 + 900 = 2750 > 2500', status: 'FAIL' },
+        { source: 'POL-GLOBAL-REFUNDS@v4', detail: 'Invariant delivery_and_margin_check failed', status: 'FAIL' },
+        { source: 'upstream_rail', detail: 'Zero upstream requests dispatched', status: 'PASS' },
+      ],
+      recordTab: {
+        label: 'decision-record.json',
+        lang: 'json',
+        code: `{
+  "decision_id": "dec_9f82a10c",
+  "tool": "payments.issue_refund",
+  "policy": "POL-GLOBAL-REFUNDS@v4",
+  "verdict": "DENIED",
+  "reason": "invariant_failed:delivery_and_margin_check",
+  "evaluated_values": { "refunds_30d_total": 1850, "requested": 900, "cap": 2500 },
+  "signature": "ed25519:4d71c9a0...7c12"
+}`,
+      },
+    },
+    {
+      key: 'timeout',
+      label: 'Upstream Timeout',
+      badge: 'UNKNOWN_OUTCOME -> RECONCILED',
+      badgeClass: 'bg-warning-container text-on-warning-container',
+      summary:
+        'The payout provider drops the connection mid-flight. Instead of blind retrying and double-paying, Detent queries the reconcile endpoint first.',
+      toolCall: 'treasury.execute_payout({ payout_id: "po_5512", amount: 14500, currency: "USD" })',
+      stateChecks: [
+        { source: 'durable_state_machine', detail: 'Upstream socket timeout -> state: UNKNOWN_OUTCOME', status: 'WARN' },
+        { source: 'reconcile_endpoint', detail: 'GET /v1/payouts/by-key/idem_8821c0e4 -> settled', status: 'PASS' },
+        { source: 'retry_guard', detail: 'Duplicate disbursement prevented (0 duplicate payouts)', status: 'PASS' },
+      ],
+      recordTab: {
+        label: 'execution-state.json',
+        lang: 'json',
+        code: `{
+  "execution_id": "exec_01JFD9A4",
+  "tool": "treasury.execute_payout",
+  "idempotency_key": "idem_8821c0e4",
+  "transition": "UNKNOWN_OUTCOME -> RECONCILED",
+  "upstream_status": "already_committed",
+  "duplicate_payout_prevented": true,
+  "compensation_contract": "treasury.reverse_payout"
+}`,
+      },
     },
   ];
 
@@ -230,66 +370,66 @@ const INDUSTRY_USE_CASES: {
 }[] = [
     {
       key: 'fintech',
-      label: 'Fintech',
-      risk: 'Hidden prompt injection inside a dispute PDF tells a support agent to issue a $15,000 refund.',
-      rule: 'payload.amount_usd <= 10000 && onnx(prompt_injection_v2) < 0.88',
-      blockedAction: 'stripe.create_refund({ charge_id: "ch_8921", amount_usd: 15000 })',
-      verdict: 'BLOCKED (tx_9f82a10c · hard_amount_ceiling)',
+      label: 'Fintech & Payments',
+      risk: 'An agent attempts a refund against stale billing state or exceeds the cross-rail 30-day refundable balance.',
+      rule: 'input.amount <= state.invoice.refundable_balance && state.customer.refunds_30d_total + input.amount <= 2500 && state.source_freshness <= 2000ms',
+      blockedAction: 'payments.issue_refund({ invoice_id: "inv_8921", amount: 15000 })',
+      verdict: 'DENIED (dec_9f82a10c · delivery_and_margin_check)',
     },
     {
       key: 'insurance',
-      label: 'Insurance',
-      risk: 'Claims agent approves a $42,500 settlement exceeding its $10,000 autonomous adjuster authority.',
-      rule: 'payload.amount_usd <= 10000 (else HOLD for senior adjuster)',
-      blockedAction: 'claims.approve_payout({ claim_id: "CLM-8842", amount_usd: 42500 })',
-      verdict: 'HELD (tx_7c41e902 · Routed to Senior Adjuster)',
+      label: 'Insurance & Claims',
+      risk: 'A claims agent approves a $42,500 settlement exceeding active policy coverage limits or its autonomous adjuster tier.',
+      rule: 'input.amount <= state.policy.coverage_limit && input.amount <= state.adjuster.authority_tier',
+      blockedAction: 'claims.approve_payout({ claim_id: "CLM-8842", amount: 42500 })',
+      verdict: 'REQUIRE_APPROVAL (dec_7c41e902 · Routed to Senior Adjuster)',
     },
     {
       key: 'healthcare',
       label: 'Healthcare',
-      risk: 'Revenue-cycle agent attempts to transmit patient identifiers to an unapproved external webhook.',
-      rule: "payload.destination in ['availity', 'change_health']",
+      risk: 'A revenue-cycle agent routes prior-authorization PHI to an unverified endpoint or without a matching patient consent version.',
+      rule: 'input.destination in state.clearinghouse.allowlist && state.patient.consent_version == input.consent_version',
       blockedAction:
-        'ehr.submit_prior_auth({ patient_id: "PT-402", destination: "unknown-relay.io", estimated_cost_usd: 18400 })',
-      verdict: 'BLOCKED (allowlist_clearinghouse · Zero PHI Egress)',
+        'ehr.submit_prior_auth({ patient_id: "PT-402", destination: "unknown-relay.io", estimated_cost: 18400 })',
+      verdict: 'DENIED (allowlist_and_consent_check · Fail-Closed)',
     },
     {
       key: 'procurement',
       label: 'Procurement',
-      risk: 'Spoofed invoice attachment tricks an AP agent into creating a $34,000 PO for an unverified vendor.',
-      rule: 'payload.vendor_id in state.approved_vendors && payload.amount_usd <= 10000',
-      blockedAction: 'netsuite.create_po({ vendor_id: "VEND-UNVERIFIED-99", amount_usd: 34000 })',
-      verdict: 'BLOCKED (approved_vendor_only · Vendor Not Allowlisted)',
+      risk: 'An accounts-payable agent creates a $34,000 purchase order for an unverified vendor or exceeds remaining department budget.',
+      rule: 'state.vendors[input.vendor_id].verified_status == "active" && input.amount <= state.department.remaining_budget',
+      blockedAction: 'erp.create_purchase_order({ vendor_id: "VEND-UNVERIFIED-99", amount: 34000 })',
+      verdict: 'DENIED (verified_vendor_and_budget · Zero ERP Write)',
     },
   ];
 
-const EARLY_VALIDATION_QUOTES = [
+const BEYOND_GATEWAYS_CARDS = [
   {
-    quote:
-      'We could not give our support agent write access to Stripe refunds with just a system prompt. Putting a 24ms deterministic cap in front of the MCP server unlocked production.',
-    role: 'Head of Platform Engineering',
-    org: 'Series B Fintech · Design Partner',
+    title: 'Stateful Pre-Flight, Not Payload Checks',
+    description:
+      'Gateways only see the request JSON. Detent validates versioned, freshness-bounded state across your databases, ERPs, and payment rails before execution.',
   },
   {
-    quote:
-      'Every observability tool tells us what went wrong after the money left. We needed a fail-closed proxy inside our VPC that stops bad payouts before they commit.',
-    role: 'VP of Security',
-    org: 'Regulated Claims Platform · Early Access',
+    title: 'Durable Coordination, Not Pass-Through Proxies',
+    description:
+      'Gateways forward calls and forget them. Detent enforces idempotency, reconciles ambiguous timeouts, and runs explicit compensation contracts.',
   },
   {
-    quote:
-      'Running the prompt-injection scanner locally via ONNX meant zero customer payloads left our perimeter, which cleared our internal security review in days.',
-    role: 'Director of AI Engineering',
-    org: 'B2B Procurement SaaS · Design Partner',
+    title: 'Verifiable Decision Records, Not Plain Logs',
+    description:
+      'Logs only record what happened. Detent preserves redacted state evidence, policy versions, and cryptographic signatures so every verdict is independently replayable.',
   },
 ];
 
 export function HomePage() {
-  const [activeStage, setActiveStage] = useState<ProductStageKey>('intercept');
+  const [activeStage, setActiveStage] = useState<ProductStageKey>('connect');
+  const [activeScenario, setActiveScenario] = useState<SimulatorScenarioKey>('valid');
   const [activeIndustry, setActiveIndustry] = useState<IndustryTabKey>('fintech');
 
   const currentStage =
     PRODUCT_STAGES.find((s) => s.key === activeStage) ?? PRODUCT_STAGES[0];
+  const currentScenario =
+    SIMULATOR_SCENARIOS.find((s) => s.key === activeScenario) ?? SIMULATOR_SCENARIOS[0];
   const currentIndustry =
     INDUSTRY_USE_CASES.find((i) => i.key === activeIndustry) ?? INDUSTRY_USE_CASES[0];
 
@@ -321,61 +461,61 @@ export function HomePage() {
         <div className="relative z-10 h-4" aria-hidden="true" />
 
         {/* Centered Editorial Lockup */}
-          <div className="relative z-10 max-w-4xl mx-auto text-center flex flex-col items-center justify-center gap-gutter-md md:gap-gutter-lg my-auto py-gutter-xl">
-            <h1 className="font-headline text-[34px] leading-[40px] sm:text-[48px] sm:leading-[54px] md:text-[56px] md:leading-[62px] tracking-[-0.03em] font-bold text-on-surface text-balance">
-              Stop AI agents from making costly mistakes.
-            </h1>
+        <div className="relative z-10 max-w-4xl mx-auto text-center flex flex-col items-center justify-center gap-gutter-md md:gap-gutter-lg my-auto py-gutter-xl">
+          <h1 className="font-headline text-[34px] leading-[40px] sm:text-[48px] sm:leading-[54px] md:text-[56px] md:leading-[62px] tracking-[-0.03em] font-bold text-on-surface text-balance">
+            The transaction execution layer for autonomous AI.
+          </h1>
 
-            <p className="font-body text-body-md md:text-body-lg text-on-surface-variant max-w-2xl text-pretty">
-              Detent sits between your AI agents and your production APIs. Enforce hard spending
-              caps, block prompt injections, and pause risky payouts for human approval in under
-              35ms.
-            </p>
+          <p className="font-body text-body-md md:text-body-lg text-on-surface-variant max-w-2xl text-pretty">
+            AI agents decide what to do. Detent verifies fresh cross-system state, enforces
+            deterministic business policies, orchestrates durable execution, and produces
+            independently verifiable proofs before any consequential action commits.
+          </p>
 
-            <div className="w-full sm:w-auto flex flex-col sm:flex-row items-center justify-center gap-gutter-sm md:gap-gutter-md pt-gutter-sm">
-              <Link
-                to="/signup"
-                className="w-full sm:w-auto inline-flex items-center justify-center px-gutter-xl py-gutter-md rounded bg-primary text-on-primary hover:bg-primary-container font-label text-label-lg transition-colors duration-state-change ease-state-change shadow-sm"
-              >
-                Request Access
-              </Link>
-              <Link
-                to="/docs"
-                className="w-full sm:w-auto inline-flex items-center justify-center px-gutter-xl py-gutter-md rounded bg-surface-container-lowest/95 text-on-surface border border-outline-variant hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change ease-state-change"
-              >
-                Read the Docs
-              </Link>
-            </div>
+          <div className="w-full sm:w-auto flex flex-col sm:flex-row items-center justify-center gap-gutter-sm md:gap-gutter-md pt-gutter-sm">
+            <Link
+              to="/signup"
+              className="w-full sm:w-auto inline-flex items-center justify-center px-gutter-xl py-gutter-md rounded bg-primary text-on-primary hover:bg-primary-container font-label text-label-lg transition-colors duration-state-change ease-state-change shadow-sm"
+            >
+              Request Access
+            </Link>
+            <Link
+              to="/docs"
+              className="w-full sm:w-auto inline-flex items-center justify-center px-gutter-xl py-gutter-md rounded bg-surface-container-lowest/95 text-on-surface border border-outline-variant hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change ease-state-change"
+            >
+              Read the Docs
+            </Link>
           </div>
+        </div>
 
-          {/* Bottom Architectural Spec Bar */}
-          <div className="relative z-10 max-w-5xl w-full mx-auto pt-gutter-md border-t border-outline-variant/80 grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm md:gap-gutter-lg text-center sm:text-left">
-            <div className="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-gutter-sm justify-center sm:justify-start">
-              <span className="font-mono text-mono-md text-on-surface tabular-nums">&lt;35ms</span>
-              <span className="font-body text-body-sm text-on-surface-variant">
-                Inline verification proxy
-              </span>
-            </div>
-            <div className="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-gutter-sm justify-center">
-              <span className="font-mono text-mono-md text-on-surface">Fail-Closed</span>
-              <span className="font-body text-body-sm text-on-surface-variant">
-                Deterministic write controls
-              </span>
-            </div>
-            <div className="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-gutter-sm justify-center sm:justify-end">
-              <span className="font-mono text-mono-md text-on-surface">Zero-Ripout</span>
-              <span className="font-body text-body-sm text-on-surface-variant">
-                MCP &amp; SDK drop-in
-              </span>
-            </div>
+        {/* Bottom Architectural Proof Bar */}
+        <div className="relative z-10 max-w-5xl w-full mx-auto pt-gutter-md border-t border-outline-variant/80 grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm md:gap-gutter-lg text-center sm:text-left">
+          <div className="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-gutter-sm justify-center sm:justify-start">
+            <span className="font-mono text-mono-md text-on-surface">State-Aware</span>
+            <span className="font-body text-body-sm text-on-surface-variant">
+              Freshness-bounded pre-flight checks
+            </span>
           </div>
+          <div className="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-gutter-sm justify-center">
+            <span className="font-mono text-mono-md text-on-surface">Fail-Closed</span>
+            <span className="font-body text-body-sm text-on-surface-variant">
+              Deterministic &amp; idempotent execution
+            </span>
+          </div>
+          <div className="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-gutter-sm justify-center sm:justify-end">
+            <span className="font-mono text-mono-md text-on-surface">Verifiable</span>
+            <span className="font-body text-body-sm text-on-surface-variant">
+              Signed, replayable decision records
+            </span>
+          </div>
+        </div>
       </section>
 
-      {/* 2. Ecosystem Stack Bar */}
+      {/* 2. Ecosystem / Stack Strip */}
       <section className="bg-surface-container-lowest border-y border-outline-variant py-gutter-lg md:py-gutter-xl overflow-hidden">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl flex flex-col items-center gap-gutter-md md:gap-gutter-lg">
           <p className="font-label text-label-sm text-on-surface-variant uppercase tracking-wider text-center">
-            Works with your existing agent stack
+            Built for any agent, any API, any rail
           </p>
 
           <div
@@ -412,7 +552,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 3. Interactive 4-Stage Product Switcher (Intercept / Verify / Control / Prove) */}
+      {/* 3. Interactive 4-Stage Product Switcher (Connect / Verify State / Coordinate / Prove) */}
       <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section flex flex-col gap-gutter-lg md:gap-gutter-xl">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-gutter-md">
           <div className="max-w-2xl flex flex-col gap-gutter-xs">
@@ -420,7 +560,7 @@ export function HomePage() {
               HOW DETENT WORKS
             </span>
             <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface text-balance">
-              AI agents guess. Your financial rules shouldn&apos;t.
+              Permissions aren&apos;t enough. Verify state before anything commits.
             </h2>
           </div>
 
@@ -439,8 +579,8 @@ export function HomePage() {
                   aria-selected={active}
                   onClick={() => setActiveStage(stage.key)}
                   className={`px-gutter-md py-gutter-xs rounded font-label text-label-md transition-colors duration-state-change cursor-pointer ${active
-                    ? 'bg-primary text-on-primary'
-                    : 'bg-surface-container-lowest text-on-surface-variant border border-outline-variant hover:text-on-surface'
+                      ? 'bg-primary text-on-primary'
+                      : 'bg-surface-container-lowest text-on-surface-variant border border-outline-variant hover:text-on-surface'
                     }`}
                 >
                   {stage.label}
@@ -472,166 +612,101 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 4. Example Proxy Telemetry Dashboard */}
+      {/* 4. Interactive Execution Simulator */}
       <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl pb-gutter-xl md:pb-section">
         <div className="p-gutter-md md:p-gutter-xl rounded-md md:rounded-lg bg-surface-container-lowest border border-outline-variant shadow-sm flex flex-col gap-gutter-md md:gap-gutter-lg">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-gutter-md md:gap-gutter-lg">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-gutter-md">
             <div className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
-                EXAMPLE PROXY TELEMETRY · 24MS MEDIAN
+                INTERACTIVE EXECUTION SIMULATOR
               </span>
               <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
-                Autonomous payouts checked vs. risky actions blocked
+                Test how Detent evaluates live business state before execution
               </h2>
             </div>
 
-            <div className="flex items-baseline justify-between md:justify-end gap-gutter-lg shrink-0">
-              <div className="md:text-right">
-                <p className="font-headline text-title-md md:text-title-lg text-on-surface tabular-nums">
-                  $482,500
-                </p>
-                <p className="font-body text-body-sm text-on-surface-variant">
-                  Sample exposure blocked
-                </p>
-              </div>
-              <div className="text-right">
-                <p className="font-headline text-title-md md:text-title-lg text-on-surface tabular-nums">
-                  24 ms
-                </p>
-                <p className="font-body text-body-sm text-on-surface-variant">
-                  Median proxy check
-                </p>
-              </div>
+            <div
+              role="tablist"
+              aria-label="Execution simulator scenarios"
+              className="flex flex-wrap items-center gap-gutter-xs"
+            >
+              {SIMULATOR_SCENARIOS.map((scenario) => {
+                const active = scenario.key === activeScenario;
+                return (
+                  <button
+                    key={scenario.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveScenario(scenario.key)}
+                    className={`px-gutter-md py-gutter-xs rounded font-label text-label-md transition-colors duration-state-change cursor-pointer ${active
+                        ? 'bg-primary text-on-primary'
+                        : 'bg-surface text-on-surface-variant border border-outline-variant hover:text-on-surface'
+                      }`}
+                  >
+                    {scenario.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Desktop Telemetry SVG */}
-          <svg
-            viewBox="0 0 960 240"
-            className="hidden md:block w-full h-60"
-            role="img"
-            aria-label="Example proxy telemetry graph showing verified volume and blocked anomalies"
-          >
-            <defs>
-              <linearGradient id="detentAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#111315" stopOpacity="0.16" />
-                <stop offset="100%" stopColor="#111315" stopOpacity="0.01" />
-              </linearGradient>
-            </defs>
-            <line x1="56" y1="30" x2="940" y2="30" stroke="#E4E4E7" strokeDasharray="4 4" strokeWidth="1" />
-            <line x1="56" y1="85" x2="940" y2="85" stroke="#E4E4E7" strokeDasharray="4 4" strokeWidth="1" />
-            <line x1="56" y1="140" x2="940" y2="140" stroke="#E4E4E7" strokeDasharray="4 4" strokeWidth="1" />
-            <line x1="56" y1="195" x2="940" y2="195" stroke="#E4E4E7" strokeWidth="1" />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start pt-gutter-sm border-t border-outline-variant">
+            <div className="lg:col-span-6 flex flex-col gap-gutter-md">
+              <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                <span className="font-label text-label-sm text-on-surface-variant uppercase tracking-wider">
+                  PRE-FLIGHT TRACE
+                </span>
+                <span
+                  className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm ${currentScenario.badgeClass}`}
+                >
+                  {currentScenario.badge}
+                </span>
+              </div>
 
-            <text x="44" y="34" textAnchor="end" fill="#64748B" fontSize="11" fontFamily="DM Mono, monospace">100k</text>
-            <text x="44" y="89" textAnchor="end" fill="#64748B" fontSize="11" fontFamily="DM Mono, monospace">65k</text>
-            <text x="44" y="144" textAnchor="end" fill="#64748B" fontSize="11" fontFamily="DM Mono, monospace">30k</text>
-            <text x="44" y="199" textAnchor="end" fill="#64748B" fontSize="11" fontFamily="DM Mono, monospace">0</text>
+              <div className="p-gutter-sm rounded bg-surface border border-outline-variant font-mono text-mono-sm text-on-surface overflow-x-auto">
+                {currentScenario.toolCall}
+              </div>
 
-            <path
-              d="M56 178 C180 170, 260 148, 360 132 C460 116, 560 98, 660 72 C760 48, 850 38, 940 32 L940 195 L56 195 Z"
-              fill="url(#detentAreaGrad)"
-            />
-            <path
-              d="M56 178 C180 170, 260 148, 360 132 C460 116, 560 98, 660 72 C760 48, 850 38, 940 32"
-              fill="none"
-              stroke="#111315"
-              strokeWidth="2.5"
-            />
+              <p className="font-body text-body-md text-on-surface-variant">
+                {currentScenario.summary}
+              </p>
 
-            <rect x="140" y="176" width="14" height="19" rx="2" fill="#B91C1C" opacity="0.85" />
-            <rect x="290" y="168" width="14" height="27" rx="2" fill="#B91C1C" opacity="0.85" />
-            <rect x="440" y="156" width="14" height="39" rx="2" fill="#B91C1C" opacity="0.85" />
-            <rect x="590" y="164" width="14" height="31" rx="2" fill="#B91C1C" opacity="0.85" />
-            <rect x="740" y="148" width="14" height="47" rx="2" fill="#B91C1C" opacity="0.85" />
-            <rect x="880" y="160" width="14" height="35" rx="2" fill="#B91C1C" opacity="0.85" />
+              <div className="flex flex-col divide-y divide-outline-variant border-y border-outline-variant">
+                {currentScenario.stateChecks.map((check) => (
+                  <div
+                    key={check.source}
+                    className="py-gutter-sm flex items-start justify-between gap-gutter-md"
+                  >
+                    <div className="flex flex-col gap-0.5">
+                      <span className="font-mono text-mono-sm text-on-surface">{check.source}</span>
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        {check.detail}
+                      </span>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded font-mono text-label-sm shrink-0 ${check.status === 'PASS'
+                          ? 'bg-success-container text-on-success-container'
+                          : check.status === 'WARN'
+                            ? 'bg-warning-container text-on-warning-container'
+                            : 'bg-error-container text-on-error-container'
+                        }`}
+                    >
+                      {check.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
 
-            <circle cx="360" cy="132" r="5" fill="#FFFFFF" stroke="#111315" strokeWidth="2.5" />
-            <rect x="278" y="96" width="164" height="24" rx="4" fill="#111315" />
-            <text x="360" y="112" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontFamily="DM Sans, sans-serif">
-              $14.5K Injection Blocked
-            </text>
-
-            <circle cx="660" cy="72" r="5" fill="#FFFFFF" stroke="#B45309" strokeWidth="2.5" />
-            <rect x="582" y="36" width="156" height="24" rx="4" fill="#B45309" />
-            <text x="660" y="52" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontFamily="DM Sans, sans-serif">
-              $42.5K Claim Held
-            </text>
-
-            <circle cx="940" cy="32" r="5" fill="#15803D" stroke="#FFFFFF" strokeWidth="2" />
-
-            <text x="56" y="218" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Mon</text>
-            <text x="203" y="218" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Tue</text>
-            <text x="350" y="218" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Wed</text>
-            <text x="497" y="218" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Thu</text>
-            <text x="644" y="218" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Fri</text>
-            <text x="791" y="218" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Sat</text>
-            <text x="920" y="218" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Sun</text>
-          </svg>
-
-          {/* Mobile Telemetry SVG */}
-          <svg
-            viewBox="0 0 480 185"
-            className="md:hidden w-full h-44"
-            role="img"
-            aria-label="Example proxy telemetry graph showing verified volume and blocked anomalies"
-          >
-            <defs>
-              <linearGradient id="mDetentGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#111315" stopOpacity="0.16" />
-                <stop offset="100%" stopColor="#111315" stopOpacity="0.01" />
-              </linearGradient>
-            </defs>
-            <line x1="46" y1="24" x2="468" y2="24" stroke="#E4E4E7" strokeDasharray="3 3" strokeWidth="1" />
-            <line x1="46" y1="68" x2="468" y2="68" stroke="#E4E4E7" strokeDasharray="3 3" strokeWidth="1" />
-            <line x1="46" y1="112" x2="468" y2="112" stroke="#E4E4E7" strokeDasharray="3 3" strokeWidth="1" />
-            <line x1="46" y1="154" x2="468" y2="154" stroke="#E4E4E7" strokeWidth="1" />
-
-            <text x="38" y="28" textAnchor="end" fill="#64748B" fontSize="11" fontFamily="DM Mono, monospace">100k</text>
-            <text x="38" y="72" textAnchor="end" fill="#64748B" fontSize="11" fontFamily="DM Mono, monospace">65k</text>
-            <text x="38" y="116" textAnchor="end" fill="#64748B" fontSize="11" fontFamily="DM Mono, monospace">30k</text>
-            <text x="38" y="158" textAnchor="end" fill="#64748B" fontSize="11" fontFamily="DM Mono, monospace">0</text>
-
-            <path
-              d="M46 142 C108 136, 148 118, 198 106 C248 94, 298 78, 344 58 C392 38, 430 30, 468 25 L468 154 L46 154 Z"
-              fill="url(#mDetentGrad)"
-            />
-            <path
-              d="M46 142 C108 136, 148 118, 198 106 C248 94, 298 78, 344 58 C392 38, 430 30, 468 25"
-              fill="none"
-              stroke="#111315"
-              strokeWidth="2.5"
-            />
-
-            <rect x="86" y="139" width="10" height="15" rx="2" fill="#B91C1C" opacity="0.85" />
-            <rect x="160" y="132" width="10" height="22" rx="2" fill="#B91C1C" opacity="0.85" />
-            <rect x="234" y="122" width="10" height="32" rx="2" fill="#B91C1C" opacity="0.85" />
-            <rect x="308" y="129" width="10" height="25" rx="2" fill="#B91C1C" opacity="0.85" />
-            <rect x="382" y="116" width="10" height="38" rx="2" fill="#B91C1C" opacity="0.85" />
-            <rect x="446" y="126" width="10" height="28" rx="2" fill="#B91C1C" opacity="0.85" />
-
-            <circle cx="198" cy="106" r="4.5" fill="#FFFFFF" stroke="#111315" strokeWidth="2" />
-            <rect x="114" y="72" width="168" height="24" rx="4" fill="#111315" />
-            <text x="198" y="88" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontFamily="DM Sans, sans-serif">
-              $14.5K Injection Blocked
-            </text>
-
-            <circle cx="344" cy="58" r="4.5" fill="#FFFFFF" stroke="#B45309" strokeWidth="2" />
-            <rect x="272" y="24" width="144" height="24" rx="4" fill="#B45309" />
-            <text x="344" y="40" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontFamily="DM Sans, sans-serif">
-              $42.5K Claim Held
-            </text>
-
-            <circle cx="468" cy="25" r="4.5" fill="#15803D" stroke="#FFFFFF" strokeWidth="1.5" />
-
-            <text x="46" y="174" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Mon</text>
-            <text x="116" y="174" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Tue</text>
-            <text x="186" y="174" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Wed</text>
-            <text x="256" y="174" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Thu</text>
-            <text x="326" y="174" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Fri</text>
-            <text x="396" y="174" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Sat</text>
-            <text x="452" y="174" fill="#64748B" fontSize="11" fontFamily="DM Sans, sans-serif">Sun</text>
-          </svg>
+            <div className="lg:col-span-6">
+              <CodeBlock
+                key={currentScenario.key}
+                className="my-0"
+                tabs={[currentScenario.recordTab]}
+              />
+            </div>
+          </div>
         </div>
       </section>
 
@@ -644,11 +719,15 @@ export function HomePage() {
                 INDUSTRY USE CASES
               </span>
               <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
-                Built for regulated, money-moving workflows
+                Built for consequential, state-dependent workflows
               </h2>
             </div>
 
-            <div role="tablist" aria-label="Industry use cases" className="flex flex-wrap gap-gutter-xs">
+            <div
+              role="tablist"
+              aria-label="Industry use cases"
+              className="flex flex-wrap gap-gutter-xs"
+            >
               {INDUSTRY_USE_CASES.map((item) => {
                 const active = item.key === activeIndustry;
                 return (
@@ -659,8 +738,8 @@ export function HomePage() {
                     aria-selected={active}
                     onClick={() => setActiveIndustry(item.key)}
                     className={`px-gutter-md py-gutter-xs rounded font-label text-label-md transition-colors duration-state-change cursor-pointer ${active
-                      ? 'bg-primary text-on-primary'
-                      : 'bg-surface text-on-surface-variant border border-outline-variant hover:text-on-surface'
+                        ? 'bg-primary text-on-primary'
+                        : 'bg-surface text-on-surface-variant border border-outline-variant hover:text-on-surface'
                       }`}
                   >
                     {item.label}
@@ -688,50 +767,48 @@ export function HomePage() {
 
             <div className="lg:col-span-6 p-gutter-md rounded bg-surface-container-lowest border border-outline-variant flex flex-col gap-gutter-sm font-mono text-mono-sm">
               <div>
-                <span className="text-on-surface-variant">RULE: </span>
+                <span className="text-on-surface-variant">INVARIANT: </span>
                 <span className="text-on-surface">{currentIndustry.rule}</span>
               </div>
               <div className="p-gutter-xs rounded bg-error-container/60 text-on-error-container overflow-x-auto">
                 {currentIndustry.blockedAction}
               </div>
               <div className="font-label text-label-sm text-on-surface">
-                VERDICT: {currentIndustry.verdict}
+                OUTCOME: {currentIndustry.verdict}
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 6. Early Validation & Design Partner Feedback */}
+      {/* 6. Beyond Access Gateways (3-Column Architectural Comparison) */}
       <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section flex flex-col gap-gutter-lg">
-        <div className="flex flex-col gap-gutter-xs max-w-2xl">
+        <div className="flex flex-col gap-gutter-xs max-w-3xl">
           <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
-            DESIGN PARTNER &amp; CISO FEEDBACK
+            BEYOND ACCESS GATEWAYS
           </span>
-          <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
-            Why engineering and security teams are joining early access
+          <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface text-balance">
+            Access control asks who can call a tool. Detent proves whether the action is valid
+            right now.
           </h2>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md md:gap-gutter-lg items-stretch">
-          {EARLY_VALIDATION_QUOTES.map((item) => (
-            <blockquote
-              key={item.role}
-              className="h-full p-gutter-md md:p-gutter-lg rounded-md bg-surface-container-lowest border border-outline-variant flex flex-col justify-between gap-gutter-md"
+          {BEYOND_GATEWAYS_CARDS.map((card) => (
+            <article
+              key={card.title}
+              className="h-full p-gutter-md md:p-gutter-lg rounded-md bg-surface-container-lowest border border-outline-variant flex flex-col gap-gutter-sm"
             >
-              <p className="font-body text-body-md text-on-surface text-pretty">
-                &ldquo;{item.quote}&rdquo;
+              <h3 className="font-headline text-title-lg text-on-surface">{card.title}</h3>
+              <p className="font-body text-body-md text-on-surface-variant text-pretty">
+                {card.description}
               </p>
-              <footer className="border-t border-outline-variant pt-gutter-sm flex flex-col">
-                <span className="font-title text-title-md text-on-surface">{item.role}</span>
-                <span className="font-body text-body-sm text-on-surface-variant">{item.org}</span>
-              </footer>
-            </blockquote>
+            </article>
           ))}
         </div>
       </section>
 
-      {/* 7. Research & Field Notes (Wired to Real Articles) */}
+      {/* 7. Research & Field Notes */}
       <section className="bg-surface-container-lowest border-t border-outline-variant py-gutter-xl md:py-section">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl flex flex-col gap-gutter-lg md:gap-gutter-xl">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-gutter-sm">
@@ -740,7 +817,7 @@ export function HomePage() {
                 RESEARCH &amp; FIELD NOTES
               </span>
               <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
-                Deep dives on agent execution security
+                Deep dives on deterministic transaction execution
               </h2>
             </div>
             <Link
@@ -788,10 +865,11 @@ export function HomePage() {
               EARLY ACCESS
             </span>
             <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-primary text-balance">
-              Put a deterministic firewall in front of your AI agents.
+              Put deterministic execution control in front of your AI agents.
             </h2>
             <p className="font-body text-body-md md:text-body-lg text-inverse-on-surface">
-              Deploy the MCP reverse proxy or TypeScript SDK in under one day.
+              Connect any MCP server or HTTP API with a declarative manifest, and prove every
+              action.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm shrink-0">

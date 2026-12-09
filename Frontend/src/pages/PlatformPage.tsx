@@ -4,77 +4,71 @@ import { CodeBlock } from '../components/CodeBlock';
 const LIFECYCLE_STAGES = [
   {
     step: '01',
-    title: 'Ingress & mTLS Termination',
+    title: 'Identity & Manifest Routing',
     description:
-      'Terminates mTLS at the VPC sidecar or MCP gateway and normalizes the JSON-RPC or HTTP payload.',
-    latency: '~2 ms',
+      'Authenticates the calling agent and resolves the declarative tool manifest, idempotency header, and reversibility class.',
+    tag: 'Manifest',
   },
   {
     step: '02',
-    title: 'Schema & Structural Validation',
+    title: 'Freshness-Bounded State Snapshot',
     description:
-      'Enforces strict parameter types, currency codes, and allowlisted tool endpoints.',
-    latency: '~3 ms',
+      'Joins versioned state across databases, ERPs, and payment rails, failing closed if any source exceeds its max_age_ms budget.',
+    tag: 'State',
   },
   {
     step: '03',
-    title: 'Policy-as-Code + State Lookup',
+    title: 'Deterministic CEL Policy Evaluation',
     description:
-      'Evaluates Git-versioned YAML/CEL rules against rolling 24h spend and budgets (runs in parallel with 04).',
-    latency: '~6 ms ||',
+      'Evaluates Git-versioned CEL invariants against live business state to emit ALLOW, REQUIRE_APPROVAL, or DENY.',
+    tag: 'Policy',
   },
   {
     step: '04',
-    title: 'Local ONNX Injection Classifier',
+    title: 'Durable Execution, Reconciliation & Compensation',
     description:
-      'Scans untrusted ticket or PDF context in parallel for hidden prompt-injection patterns.',
-    latency: '~17 ms ||',
+      'Enforces idempotency, reconciles ambiguous upstream timeouts before retrying, and runs declared compensation contracts.',
+    tag: 'Durable',
   },
   {
     step: '05',
-    title: 'Ed25519 Signing & Verdict Routing',
+    title: 'Signed, Verifiable Decision Record',
     description:
-      'Emits ALLOW, HOLD (human sign-off), or BLOCK and appends a hash-chained SHA-256 receipt.',
-    latency: '~2 ms',
+      'Preserves redacted state evidence, source versions, and policy version inside an Ed25519-signed, hash-chained record.',
+    tag: 'Proof',
   },
 ];
 
 const HERO_POLICY_TABS = [
   {
-    label: 'policies/stripe-refunds.yaml',
+    label: 'tool-manifest.yaml',
     lang: 'yaml',
-    code: `version: "1.0"
-policy_id: POL-FIN-REFUNDS
-target_tool: "stripe.create_refund"
-
-rules:
-  - id: hard_amount_ceiling
-    condition: "payload.amount_usd > 10000"
-    verdict: BLOCK
-    reason: "Exceeds hard autonomous ceiling ($10,000)"
-
-  - id: high_value_human_escalation
-    condition: "payload.amount_usd > 1000"
-    verdict: HOLD
-    approvers: ["finance-ops@company.com"]
-
-  - id: semantic_injection_block
-    onnx_classifier: "prompt_injection_v2"
-    threshold: 0.88
-    verdict: BLOCK`,
+    code: `tool: payments.issue_refund
+upstream: https://api.payments.internal/v1/refunds
+reversibility: compensatable
+idempotency_header: Idempotency-Key
+reconcile_endpoint: GET /v1/refunds/by-key/{idempotency_key}
+compensate_tool: payments.void_or_reverse_refund
+required_state:
+  - source: orders_db
+    max_age_ms: 5000
+  - source: billing_ledger
+    max_age_ms: 2000`,
   },
   {
-    label: 'audit-receipt.json',
-    lang: 'json',
-    code: `{
-  "tx_id": "tx_9f82a10c",
-  "tool": "stripe.create_refund",
-  "verdict": "BLOCK",
-  "rule": "hard_amount_ceiling",
-  "policy": "POL-FIN-REFUNDS@v4",
-  "latency_ms": 24,
-  "receipt_sha256": "9f82a10c4e8b71d3...f49a"
-}`,
+    label: 'policies/refund-control.cel',
+    lang: 'yaml',
+    code: `policy_id: POL-GLOBAL-REFUNDS@v4
+target_tool: payments.issue_refund
+fail_closed_on_stale_state: true
+
+invariants:
+  - id: delivery_and_margin_check
+    expr: >
+      state.order.status == "delivered" &&
+      input.amount <= state.invoice.refundable_balance &&
+      (state.customer.refunds_30d_total + input.amount) <= 2500
+    on_fail: DENY`,
   },
 ];
 
@@ -251,10 +245,10 @@ export function PlatformPage() {
           <div className="lg:col-span-7 flex flex-col gap-gutter-md md:gap-gutter-lg">
             <div className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
-                24MS EXECUTION LIFECYCLE
+                DETERMINISTIC EXECUTION LIFECYCLE
               </span>
               <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
-                Five deterministic stages before execution
+                Five architectural layers before any write commits
               </h2>
             </div>
 
@@ -277,16 +271,12 @@ export function PlatformPage() {
                       </p>
                     </div>
                   </div>
-                  <span className="font-mono text-label-sm text-on-surface tabular-nums shrink-0 pt-0.5">
-                    {stage.latency}
+                  <span className="font-mono text-label-sm text-on-surface-variant shrink-0 pt-0.5">
+                    {stage.tag}
                   </span>
                 </div>
               ))}
             </div>
-            <p className="font-body text-body-sm text-on-surface-variant">
-              Stages 03 and 04 execute concurrently (critical path 17ms), totaling 2 + 3 + 17 + 2 =
-              24ms median wall-clock latency.
-            </p>
           </div>
         </div>
       </section>

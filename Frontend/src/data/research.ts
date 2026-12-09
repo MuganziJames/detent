@@ -21,50 +21,48 @@ export const RESEARCH_ARTICLES: ResearchArticle[] = [
     slug: 'agent-liability-gap',
     category: 'report',
     meta: 'REPORT · 8 MIN READ',
-    title: 'The 2026 Enterprise Agent Liability Gap',
+    title: 'Why Stateless Agent Gateways Break on Financial Workflows',
     summary:
-      'Why granting write-access to probabilistic models creates financial exposure, and how engineering teams close it with an inline verification proxy.',
+      'Why checking tool permissions is not enough when business state changes across databases, ERPs, and payment rails.',
     cta: 'Read report',
     publishedAt: 'December 2026',
     takeaways: [
-      'System prompts are advisory text, not enforceable access control boundaries.',
-      'Indirect prompt injections hidden inside customer tickets and PDFs reliably bypass prompt-level guardrails.',
-      'Separating reasoning (the LLM) from execution authority (a deterministic proxy) closes the liability gap in under 35ms.',
+      'Static role permissions and request-only payload checks miss live cross-system invariants.',
+      'An agent with valid credentials can still double-refund an order or exceed a 30-day rolling balance.',
+      'Pre-flight execution must join fresh, versioned state snapshots before any consequential write commits.',
     ],
     sections: [
       {
-        heading: 'Why prompt instructions fail under adversarial input',
+        heading: 'Access control asks who; execution control asks whether it is valid right now',
         paragraphs: [
-          'Over the past twelve months, enterprises have moved AI agents from read-only chat assistants to active operators with API keys for Stripe, NetSuite, Salesforce, and internal core ledgers. Yet most teams still enforce financial limits by writing sentences in a system prompt.',
-          'Language models are probabilistic token predictors. When an untrusted PDF invoice or customer support ticket enters the context window containing hidden instructions, the model cannot reliably distinguish developer policy from user data.',
+          'Most early agent security tools focus on authentication, tool allowlists, or inspecting an isolated JSON payload. On real financial workflows, that is rarely where failures happen. An agent with valid credentials to call payments.issue_refund can still refund an undelivered order, exceed a remaining invoice balance, or breach a cross-rail 30-day velocity limit.',
+          'Because business truth lives across multiple systems of record (order databases, billing ledgers, ERPs, and global payment rails), a stateless gateway cannot prove whether an action is valid at the moment of execution.',
         ],
       },
       {
-        heading: 'The architectural fix: deterministic execution firewalls',
+        heading: 'Evaluating deterministic CEL invariants over versioned state',
         paragraphs: [
-          'Just as web applications never rely on frontend validation to protect a database, autonomous agents should never rely on prompt engineering to protect financial APIs. An inline execution firewall intercepts every outbound tool call before it hits Stripe or an ERP.',
-          'By evaluating Git-versioned YAML policies alongside a local ONNX prompt-injection classifier, Detent enforces hard dollar caps, 24-hour velocity breakers, and human escalation workflows in 24ms median latency.',
+          'Detent evaluates deterministic CEL policies against fresh, versioned snapshots pulled from declared state sources. If an invariant fails, or if a required source exceeds its freshness window, execution halts fail-closed before the upstream API is ever called.',
         ],
         codeSnippet: {
-          label: 'policies/stripe-refunds.yaml',
-          content: `version: "1.0"
-policy_id: POL-FIN-REFUNDS
-target_tool: "stripe.create_refund"
+          label: 'policies/refund-control.cel',
+          content: `policy_id: POL-GLOBAL-REFUNDS@v4
+target_tool: payments.issue_refund
+fail_closed_on_stale_state: true
 
-rules:
-  - id: hard_amount_ceiling
-    condition: "payload.amount_usd > 10000"
-    verdict: BLOCK
-  - id: high_value_human_escalation
-    condition: "payload.amount_usd > 1000"
-    verdict: HOLD
-    approvers: ["finance-ops@company.com"]`,
+invariants:
+  - id: delivery_and_margin_check
+    expr: >
+      state.order.status == "delivered" &&
+      input.amount <= state.invoice.refundable_balance &&
+      (state.customer.refunds_30d_total + input.amount) <= 2500
+    on_fail: DENY`,
         },
       },
       {
-        heading: 'What CFOs and CISOs require before greenlighting autonomy',
+        heading: 'Durable coordination beyond the first HTTP request',
         paragraphs: [
-          'In interviews with platform and risk leaders, three requirements appear consistently: hard mathematical spending ceilings, a one-click human approval queue for edge cases, and a cryptographic audit trail showing exactly why an action was allowed or blocked.',
+          'Financial APIs time out, return ambiguous network errors, and require explicit compensation when business conditions change. Wrapping every consequential tool in a declarative manifest with idempotency keys, reconcile endpoints, and compensation contracts eliminates duplicate payouts.',
         ],
       },
     ],
@@ -73,45 +71,41 @@ rules:
     slug: 'mcp-gateway-deployment',
     category: 'architecture',
     meta: 'ARCHITECTURE · 6 MIN READ',
-    title: 'Zero-Ripout MCP Gateway Deployment',
+    title: 'Designing Freshness-Bounded State Snapshots for Autonomous Agents',
     summary:
-      'How fintechs add deterministic guardrails in under one day without rewriting agent prompts or migrating away from OpenAI, Anthropic, or LangGraph.',
+      'Handling CDC lag, optimistic concurrency, and fail-closed staleness limits before an agent commits a write.',
     cta: 'Read guide',
     publishedAt: 'December 2026',
     takeaways: [
-      'MCP (Model Context Protocol) standardizes tool calls over JSON-RPC, making reverse-proxy interception a one-line URL swap.',
-      'Running Detent as a VPC sidecar keeps verification latency under 25ms and eliminates external data egress.',
-      'Replaying historical traces via detent sim lets teams tune rules before enforcing hard blocks.',
+      'Every state source in a Detent manifest declares an explicit max_age_ms freshness budget.',
+      'Replica or CDC lag beyond the freshness bound triggers a deterministic fail-closed denial.',
+      'Source versions (such as Postgres LSNs or ledger sequence IDs) are recorded in the decision record.',
     ],
     sections: [
       {
-        heading: 'One-line interception for Model Context Protocol',
+        heading: 'Why stale state is a silent financial failure mode',
         paragraphs: [
-          'Most engineering teams hesitate to add security middleware because they fear rewriting agent orchestration graphs. Because MCP routes tool invocations over standard JSON-RPC endpoints, Detent drops in directly as a reverse proxy.',
-          'Point your MCP client configuration at the Detent sidecar URL, attach a policy header, and every tool call is validated, logged, and signed with zero prompt modifications.',
+          'If an agent checks a customer refund total against a read replica that is 15 seconds behind, two concurrent refund requests can both pass policy evaluation and double-spend the refundable balance.',
+          'Detent makes freshness an explicit, enforceable contract inside the tool manifest. Each required state source declares a maximum acceptable age in milliseconds.',
         ],
         codeSnippet: {
-          label: 'mcp-config.json',
-          content: `{
-  "mcpServers": {
-    "stripe": {
-      "url": "https://proxy.detent.internal/mcp/stripe",
-      "headers": { "X-Detent-Policy": "POL-FIN-REFUNDS" }
-    }
-  }
-}`,
+          label: 'tool-manifest.yaml',
+          content: `tool: payments.issue_refund
+upstream: https://api.payments.internal/v1/refunds
+reversibility: compensatable
+idempotency_header: Idempotency-Key
+reconcile_endpoint: GET /v1/refunds/by-key/{idempotency_key}
+required_state:
+  - source: orders_db
+    max_age_ms: 5000
+  - source: billing_ledger
+    max_age_ms: 2000`,
         },
       },
       {
-        heading: 'Shadow mode and simulation before hard enforcement',
+        heading: 'Fail-closed staleness and timeout reconciliation',
         paragraphs: [
-          'Before turning on blocking rules in production, teams deploy Detent in shadow mode or run detent sim against historical agent logs. This surfaces false positives, calibrates velocity thresholds, and builds confidence with finance stakeholders.',
-        ],
-      },
-      {
-        heading: 'Fail-closed guarantees on write endpoints',
-        paragraphs: [
-          'For read-only tools, teams can configure fail-open behavior for maximum availability. For money-moving writes such as refunds, wires, and PO creation, Detent enforces fail-closed semantics so an unreachable policy state never results in an unverified payout.',
+          'When a state source lags past max_age_ms or becomes unreachable, Detent refuses to guess and emits a fail-closed DENY with the exact freshness reading preserved in the decision record. During upstream timeouts, the durable state machine transitions to UNKNOWN_OUTCOME and reconciles before any retry.',
         ],
       },
     ],
@@ -120,48 +114,46 @@ rules:
     slug: 'soc2-hipaa-ai-audits',
     category: 'compliance',
     meta: 'COMPLIANCE · 5 MIN READ',
-    title: 'Passing SOC 2 & HIPAA Audits for AI',
+    title: 'Independently Verifiable Decision Records for Regulated AI',
     summary:
-      'A practical checklist for CISOs and Risk Officers moving autonomous agents into regulated production environments.',
+      'How signed state evidence and replayable policies satisfy enterprise financial and regulatory audits.',
     cta: 'Read checklist',
     publishedAt: 'December 2026',
     takeaways: [
-      'Auditors require proof of preventive controls, not just post-hoc observability logs.',
-      'Hash-chained SHA-256 receipts link each tool call, active policy version, and human approver.',
-      'Local ONNX injection scanning inside your VPC avoids sending PHI or PII to third-party LLM judges.',
+      'Plain application logs record what happened, but cannot prove why an action was allowed at the time.',
+      'Detent bundles redacted state evidence, source versions, policy version, and inputs into an Ed25519-signed record.',
+      'Auditors can replay any historical decision offline to independently verify compliance.',
     ],
     sections: [
       {
-        heading: 'Preventive controls vs. passive observability',
+        heading: 'Decision records vs. plain observability logs',
         paragraphs: [
-          'Observability platforms are essential for debugging agent traces, but they operate after an API call has already executed. Under SOC 2, HIPAA, and PCI-DSS, auditors look for preventive controls that stop unauthorized mutations before they commit.',
-          'Detent enforces preventive policy checks inline and emits a structured receipt containing the timestamp, agent identity, policy version hash, and human approver signature.',
+          'In regulated finance, insurance, and healthcare, auditors ask a specific question: given the state of the world at timestamp T and policy version V, should this autonomous action have been permitted? Plain trace logs cannot answer that question because the underlying database state has already changed.',
+          'Detent captures redacted state evidence and exact source version markers (such as database LSNs or ledger versions) at evaluation time and signs the entire record with Ed25519.',
         ],
       },
       {
-        heading: 'Cryptographic audit receipts for every verdict',
+        heading: 'Replayable, hash-chained cryptographic evidence',
         paragraphs: [
-          'Each ALLOW, HOLD, and BLOCK decision is signed with Ed25519 and chained to the preceding record via SHA-256. Compliance teams can export verified bundles directly for quarterly audits without manual log stitching.',
+          'Every decision record chains to the previous record via SHA-256. Compliance and risk teams can export a time-bounded bundle and independently replay the CEL policy against the captured state evidence offline.',
         ],
         codeSnippet: {
-          label: 'audit-receipt.json (Ed25519 + SHA-256)',
+          label: 'decision-record.json',
           content: `{
-  "tx_id": "tx_6d20f118",
-  "timestamp": "2026-12-08T10:18:04.119Z",
-  "tool": "ehr.submit_prior_auth",
-  "verdict": "HOLD",
-  "rule": "high_cost_clinical_review",
-  "policy": "POL-HIPAA-RCM@v4",
-  "latency_ms": 23,
-  "receipt_sha256": "6d20f118b3c904e2...a81c"
+  "decision_id": "dec_9f82a10c",
+  "tool": "payments.issue_refund",
+  "policy": "POL-GLOBAL-REFUNDS@v4",
+  "state_evidence": [
+    { "source": "orders_db", "version": "lsn:449182", "freshness_ms": 420 },
+    { "source": "billing_ledger", "version": "v8821", "freshness_ms": 180 }
+  ],
+  "verdict": "DENIED",
+  "reason": "stale_or_exceeds_refundable_balance",
+  "prev_hash": "8c14b20f9e3a41d7...91e0",
+  "record_sha256": "9f82a10c4e8b71d3...f49a",
+  "signature": "ed25519:4d71c9a0e2b8...7c12"
 }`,
         },
-      },
-      {
-        heading: 'Zero-training privacy and VPC isolation',
-        paragraphs: [
-          'Regulated healthcare and financial institutions cannot stream customer payloads to external judge models. Deploying Detent as a local VPC sidecar with bundled ONNX classifiers guarantees zero external training and strict data residency.',
-        ],
       },
     ],
   },

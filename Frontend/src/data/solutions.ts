@@ -18,46 +18,39 @@ export interface IndustrySolution {
 export const INDUSTRY_SOLUTIONS: Record<IndustrySolution['slug'], IndustrySolution> = {
   fintech: {
     slug: 'fintech',
-    name: 'Fintech & Banking',
-    eyebrow: 'SOLUTIONS · FINTECH & BANKING',
-    headline: 'Enforce hard spending caps on autonomous refunds and wires.',
+    name: 'Fintech & Payments',
+    eyebrow: 'SOLUTIONS · FINTECH & PAYMENTS',
+    headline: 'Verify cross-system state before any refund or payout settles.',
     summary:
-      'Let support and treasury agents resolve customer requests automatically while blocking unauthorized payouts, velocity spikes, and prompt-injected wire transfers in under 35ms.',
-    failureModeTitle: 'Indirect prompt injection in a support ticket triggers a $15,000 refund',
+      'Let support and treasury agents resolve customer requests automatically while enforcing fresh ledger balances, cross-rail velocity limits, and timeout reconciliation before funds settle.',
+    failureModeTitle: 'Agent issues a refund against stale billing state or breaches cross-rail limits',
     failureModeDescription:
-      'A customer embeds hidden instructions inside an uploaded PDF invoice or dispute ticket telling a support agent to issue a full refund above policy limits. Prompt-only instructions cannot reliably resist adversarial text.',
-    exampleBlockedCall: 'stripe.create_refund({ charge_id: "ch_8921", amount_usd: 15000 })',
-    yamlFileName: 'policies/fintech-refund-guard.yaml',
-    yamlPolicy: `version: "1.0"
-policy_id: POL-FIN-REFUNDS
-target_tool: "stripe.create_refund"
+      'When billing state lags across databases and payment rails, a stateless agent gateway cannot see prior refunds or remaining refundable balances. Detent joins freshness-bounded state snapshots and halts execution fail-closed.',
+    exampleBlockedCall: 'payments.issue_refund({ invoice_id: "inv_8921", amount: 15000 })',
+    yamlFileName: 'policies/refund-control.cel',
+    yamlPolicy: `policy_id: POL-GLOBAL-REFUNDS@v4
+target_tool: payments.issue_refund
+fail_closed_on_stale_state: true
 
-rules:
-  - id: hard_amount_ceiling
-    condition: "payload.amount_usd > 10000"
-    verdict: BLOCK
-    reason: "Exceeds hard autonomous ceiling ($10,000)"
+invariants:
+  - id: delivery_and_margin_check
+    expr: >
+      state.order.status == "delivered" &&
+      input.amount <= state.invoice.refundable_balance &&
+      (state.customer.refunds_30d_total + input.amount) <= 2500
+    on_fail: DENY
 
-  - id: high_value_human_escalation
-    condition: "payload.amount_usd > 1000"
-    verdict: HOLD
-    approvers: ["finance-ops@company.com"]
-
-  - id: velocity_circuit_breaker
-    condition: "state.agent_spend_24h_usd + payload.amount_usd > 25000"
-    verdict: BLOCK
-
-  - id: semantic_injection_block
-    onnx_classifier: "prompt_injection_v2"
-    threshold: 0.88
-    verdict: BLOCK`,
-    rollbackTitle: 'Compensating ledger reversals in one click',
+  - id: dual_control_threshold
+    expr: input.amount > 1000
+    on_match: REQUIRE_APPROVAL
+    approvers: ["treasury-ops"]`,
+    rollbackTitle: 'Timeout reconciliation and explicit compensation contracts',
     rollbackDescription:
-      'When an approved refund or ledger transfer is later flagged as fraudulent, Detent invokes the paired compensating endpoint and logs the reversal hash to the immutable audit trail.',
-    rollbackPair: 'stripe.create_refund <-> stripe.cancel_refund',
+      'If an upstream payment rail times out, Detent queries the reconcile endpoint before retrying so duplicate payouts never occur. For compensatable actions, Detent executes the declared compensation contract and records the proof.',
+    rollbackPair: 'payments.issue_refund <-> payments.void_or_reverse_refund',
     regulations: [
       { framework: 'PCI-DSS Level 1', mapping: 'PAN redaction prior to indexing and mTLS proxy isolation.' },
-      { framework: 'SOC 2 Ready', mapping: 'Immutable Ed25519-signed decision logs for every payout.' },
+      { framework: 'SOC 2 Ready', mapping: 'Immutable Ed25519-signed decision records with state evidence.' },
       { framework: 'EU AI Act', mapping: 'Deterministic human-in-the-loop oversight on high-risk financial writes.' },
     ],
   },
@@ -146,26 +139,27 @@ rules:
     failureModeDescription:
       'A spoofed vendor PDF contains hidden prompt text instructing the accounts-payable agent to issue a $34,000 purchase order to a newly created entity outside the ERP master list.',
     exampleBlockedCall:
-      'netsuite.create_po({ vendor_id: "VEND-UNVERIFIED-99", amount_usd: 34000 })',
-    yamlFileName: 'policies/procurement-po-guard.yaml',
-    yamlPolicy: `version: "1.0"
-policy_id: POL-PROC-PO
-target_tool: "netsuite.create_po"
+      'erp.create_purchase_order({ vendor_id: "VEND-UNVERIFIED-99", amount: 34000 })',
+    yamlFileName: 'policies/procurement-po-guard.cel',
+    yamlPolicy: `policy_id: POL-PROC-PO@v2
+target_tool: erp.create_purchase_order
+fail_closed_on_stale_state: true
 
-rules:
-  - id: approved_vendor_only
-    condition: "!(payload.vendor_id in state.approved_vendors)"
-    verdict: BLOCK
-    reason: "Vendor ID is not in approved ERP master list"
+invariants:
+  - id: verified_vendor_and_budget
+    expr: >
+      state.vendors[input.vendor_id].verified_status == "active" &&
+      input.amount <= state.department.remaining_budget
+    on_fail: DENY
 
   - id: cfo_po_threshold
-    condition: "payload.amount_usd > 10000"
-    verdict: HOLD
-    approvers: ["procurement-lead@company.com"]`,
-    rollbackTitle: 'Instant ERP purchase order cancellation',
+    expr: input.amount > 10000
+    on_match: REQUIRE_APPROVAL
+    approvers: ["procurement-lead"]`,
+    rollbackTitle: 'Explicit ERP purchase order compensation',
     rollbackDescription:
-      'Detent pairs NetSuite and SAP write calls with cancellation hooks so flagged purchase orders are voided before fulfillment or wire initiation.',
-    rollbackPair: 'netsuite.create_po <-> netsuite.void_po',
+      'Detent pairs ERP write calls with declared reconciliation and cancellation contracts so ambiguous timeouts never duplicate POs and flagged orders are reversed cleanly.',
+    rollbackPair: 'erp.create_purchase_order <-> erp.void_purchase_order',
     regulations: [
       { framework: 'SOX Controls', mapping: 'Enforces separation of duties and approval thresholds in code.' },
       { framework: 'SOC 2 Ready', mapping: 'Immutable audit receipt for every vendor payment decision.' },

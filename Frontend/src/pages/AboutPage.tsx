@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom';
 
 const READINESS_METRICS = [
-  { value: '<35ms', label: 'Target proxy verification SLA', tabular: true },
-  { value: 'Zero-Ripout', label: 'MCP & SDK drop-in integration', tabular: false },
-  { value: 'Fail-Closed', label: 'Safe default on money-moving writes', tabular: false },
-  { value: 'SOC 2 & HIPAA Ready', label: 'Compliance-first architecture', tabular: false },
+  { value: 'Vendor-Agnostic', label: 'Any MCP server, SDK, or HTTP API', tabular: false },
+  { value: 'State-Aware', label: 'Freshness-bounded pre-flight snapshots', tabular: false },
+  { value: 'Fail-Closed', label: 'Deterministic & idempotent execution', tabular: false },
+  { value: 'SOC 2 & HIPAA Ready', label: 'Signed, replayable decision records', tabular: false },
 ];
 
 const CORE_BELIEFS = [
@@ -38,8 +38,8 @@ export function AboutPage() {
             Making autonomous AI safe enough to trust with real money.
           </h1>
           <p className="font-body text-body-md md:text-body-lg text-on-surface-variant max-w-prose text-pretty">
-            Founded in 2026, Detent builds the deterministic execution firewall sitting between
-            autonomous AI agents and production financial APIs.
+            Founded in 2026, Detent builds transaction execution infrastructure sitting between
+            autonomous AI agents and consequential production APIs.
           </p>
         </div>
       </section>

@@ -30,7 +30,7 @@ export const DOC_PAGES: DocPage[] = [
     blocks: [
       {
         type: 'p',
-        text: 'Detent is an execution firewall for AI agents. It sits between your agents and the APIs they call (payments, ERP, databases) and checks every tool call against rules you write in code before the call runs.',
+        text: 'Detent is a transaction execution layer for autonomous AI. It sits between your agents and consequential APIs (payments, payroll, ERPs, databases) to verify fresh business state, enforce deterministic policies, coordinate durable execution, and record cryptographically verifiable proofs.',
       },
       {
         type: 'callout',
@@ -41,15 +41,17 @@ export const DOC_PAGES: DocPage[] = [
       { type: 'h2', id: 'how-it-works', text: 'How it works' },
       {
         type: 'p',
-        text: 'Every tool call passes through three stages. The median total is 24ms.',
+        text: 'Every consequential tool call passes through a deterministic execution lifecycle before committing upstream.',
       },
       {
         type: 'table',
-        head: ['Stage', 'What happens', 'Budget'],
+        head: ['Layer', 'What happens'],
         rows: [
-          ['Intercept', 'Terminate mTLS, parse JSON-RPC or HTTP, validate the schema', '~5ms'],
-          ['Verify', 'Evaluate policy rules and run the local prompt-injection scan in parallel', '~17ms'],
-          ['Decide', 'Return ALLOW, HOLD or BLOCK and sign a receipt', '~2ms'],
+          ['Identity & Manifest', 'Authenticate the agent and resolve the declarative tool manifest and reversibility class'],
+          ['State Snapshot', 'Join versioned state across databases, ERPs, and rails within max_age_ms freshness bounds'],
+          ['Policy Evaluation', 'Evaluate deterministic CEL invariants to emit ALLOW, REQUIRE_APPROVAL, or DENY'],
+          ['Durable Coordination', 'Enforce idempotency, reconcile upstream timeouts, and run compensation contracts'],
+          ['Decision Record', 'Persist redacted state evidence and policy version inside an Ed25519-signed record'],
         ],
       },
       { type: 'h2', id: 'verdicts', text: 'Verdicts' },

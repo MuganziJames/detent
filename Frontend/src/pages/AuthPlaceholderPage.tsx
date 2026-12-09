@@ -35,8 +35,8 @@ export function AuthPlaceholderPage({ mode }: AuthPlaceholderPageProps) {
           </h1>
           <p className="font-body text-body-md text-on-surface-variant">
             {isLogin
-              ? 'Sign in with your enterprise SSO or work email to open the Live Guardrail Console.'
-              : 'Connect your AI agents to deterministic guardrails in under one day.'}
+              ? 'Sign in with your enterprise SSO or work email to open the Detent console.'
+              : 'Request early access to run Detent in shadow or enforcement mode alongside your existing APIs.'}
           </p>
         </div>
 

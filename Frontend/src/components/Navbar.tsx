@@ -95,17 +95,17 @@ const RESOURCES_DOCS = [
 
 const RESOURCES_RESEARCH = [
   {
-    title: 'The 2026 Enterprise Agent Liability Gap',
+    title: 'Why Stateless Agent Gateways Break on Financial Workflows',
     desc: 'Report · 8 min read',
     to: '/research/agent-liability-gap',
   },
   {
-    title: 'Zero-Ripout MCP Gateway Deployment',
+    title: 'Designing Freshness-Bounded State Snapshots',
     desc: 'Architecture · 6 min read',
     to: '/research/mcp-gateway-deployment',
   },
   {
-    title: 'Passing SOC 2 & HIPAA Audits for AI',
+    title: 'Independently Verifiable Decision Records for AI',
     desc: 'Compliance · 5 min read',
     to: '/research/soc2-hipaa-ai-audits',
   },

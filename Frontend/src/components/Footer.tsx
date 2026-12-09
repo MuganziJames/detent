@@ -13,8 +13,8 @@ export function Footer() {
               <span className="font-headline text-title-md text-on-surface">Detent</span>
             </Link>
             <p className="font-body text-body-sm text-on-surface-variant max-w-xs">
-              Deterministic execution firewall and cryptographic transaction auditing for
-              autonomous AI agents.
+              Transaction execution infrastructure for autonomous AI: stateful verification,
+              durable coordination, and verifiable decision records.
             </p>
             <p className="font-body text-body-sm text-outline pt-gutter-xs">
               © 2026 Detent Inc. All rights reserved.
@@ -67,7 +67,7 @@ export function Footer() {
               to="/research/agent-liability-gap"
               className="font-body text-body-sm text-on-surface-variant hover:text-on-surface transition-colors duration-state-change"
             >
-              Agent Liability Report
+              Stateless Gateways Report
             </Link>
           </div>
 

@@ -1,0 +1,641 @@
+package coordinator
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/detent-dev/detent/internal/approvals"
+	"github.com/detent-dev/detent/internal/connectors"
+	"github.com/detent-dev/detent/internal/connectors/reference"
+	"github.com/detent-dev/detent/internal/execution/budgets"
+	"github.com/detent-dev/detent/internal/execution/idempotency"
+	"github.com/detent-dev/detent/internal/execution/recovery"
+	"github.com/detent-dev/detent/internal/identity"
+	"github.com/detent-dev/detent/internal/policy"
+	"github.com/detent-dev/detent/internal/proofs"
+	"github.com/detent-dev/detent/internal/state/providers"
+	"github.com/detent-dev/detent/internal/state/snapshots"
+)
+
+type ExecuteCommand struct {
+	Caller         identity.CallerContext `json:"caller"`
+	Tool           string                 `json:"tool"`
+	IdempotencyKey string                 `json:"idempotency_key"`
+	ResourceKey    string                 `json:"resource_key"`
+	Input          map[string]any         `json:"input"`
+}
+
+type ExecuteOutcome struct {
+	ExecutionID     string                `json:"execution_id"`
+	State           State                 `json:"state"`
+	Verdict         policy.Verdict        `json:"verdict"`
+	ReasonCodes     []string              `json:"reason_codes"`
+	UpstreamRef     string                `json:"upstream_ref,omitempty"`
+	DecisionReceipt *proofs.SignedReceipt `json:"decision_receipt,omitempty"`
+	OutcomeReceipt  *proofs.SignedReceipt `json:"outcome_receipt,omitempty"`
+	IdempotentHit   bool                  `json:"idempotent_hit,omitempty"`
+}
+
+type ApprovalCommand struct {
+	ApprovalID   string `json:"approval_id"`
+	ExecutionID  string `json:"execution_id"`
+	SessionID    string `json:"session_id"`
+	ApproverID   string `json:"approver_id"`
+	Decision     string `json:"decision"`
+}
+
+type execEntry struct {
+	rec             ExecutionRecord
+	cmd             ExecuteCommand
+	tokenizedInput  map[string]any
+	outcome         ExecuteOutcome
+	receipts        []proofs.SignedReceipt
+	budgetReserved  int64
+}
+
+// Orchestrator coordinates the full Detent lifecycle:
+// Idempotency -> StateSnapshot -> CEL Policy -> Pre-Commit Reservation -> Budget -> Gate Receipt -> Execute -> Reconcile -> Executor Receipt.
+type Orchestrator struct {
+	mu           sync.Mutex
+	manifest     *connectors.ToolManifest
+	basePolicy   *policy.Policy
+	paramStore   policy.ParamStore
+	adapter      *reference.Adapter
+	fetcher      *providers.CoalescingFetcher
+	hmacSecret   []byte
+
+	GateSignerID string
+	GatePub      ed25519.PublicKey
+	gatePriv     ed25519.PrivateKey
+
+	ExecSignerID string
+	ExecPub      ed25519.PublicKey
+	execPriv     ed25519.PrivateKey
+
+	// Durable in-memory state (mirrors PostgreSQL constraints for single-binary dev & failure tests).
+	executionsByID   map[string]*execEntry
+	executionsByIdem map[string]string
+	activeResources  map[string]string
+	vendorReserved   map[string]int64
+	consumedApprovals map[approvals.ApprovalKey]bool
+
+	// Optional hook injected in tests to mutate external ERP state between EVALUATING and RESERVING.
+	BeforePreCommitHook func(invoiceID string)
+}
+
+func NewOrchestrator(
+	manifest *connectors.ToolManifest,
+	basePolicy *policy.Policy,
+	paramStore policy.ParamStore,
+	adapter *reference.Adapter,
+	hmacSecret []byte,
+) (*Orchestrator, error) {
+	gatePub, gatePriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("generate gate key: %w", err)
+	}
+	execPub, execPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("generate executor key: %w", err)
+	}
+	if paramStore == nil {
+		paramStore = policy.NewMemoryParamStore()
+	}
+
+	return &Orchestrator{
+		manifest:          manifest,
+		basePolicy:        basePolicy,
+		paramStore:        paramStore,
+		adapter:           adapter,
+		fetcher:           providers.NewCoalescingFetcher(),
+		hmacSecret:        hmacSecret,
+		GateSignerID:      "detent-gate-1",
+		GatePub:           gatePub,
+		gatePriv:          gatePriv,
+		ExecSignerID:      "detent-executor-1",
+		ExecPub:           execPub,
+		execPriv:          execPriv,
+		executionsByID:    make(map[string]*execEntry),
+		executionsByIdem:  make(map[string]string),
+		activeResources:   make(map[string]string),
+		vendorReserved:    make(map[string]int64),
+		consumedApprovals: make(map[approvals.ApprovalKey]bool),
+	}, nil
+}
+
+func (o *Orchestrator) ParamStore() policy.ParamStore {
+	return o.paramStore
+}
+
+func (o *Orchestrator) Execute(ctx context.Context, cmd ExecuteCommand) (ExecuteOutcome, error) {
+	if cmd.Caller.TenantID == "" {
+		cmd.Caller.TenantID = "default"
+	}
+	if cmd.Caller.ExecutionContextID == "" {
+		cmd.Caller.ExecutionContextID = newID("ctx")
+	}
+	if cmd.IdempotencyKey == "" {
+		return ExecuteOutcome{}, errors.New("idempotency_key is required")
+	}
+
+	tokenized := o.tokenizeInput(cmd.Input)
+	resourceKey := cmd.ResourceKey
+	if resourceKey == "" {
+		if inv, ok := cmd.Input["invoice_id"].(string); ok {
+			resourceKey = inv
+		}
+	}
+	if resourceKey == "" {
+		return ExecuteOutcome{}, errors.New("resource_key or input.invoice_id is required")
+	}
+
+	payloadJCS, err := proofs.CanonicalizeJCS(tokenized)
+	if err != nil {
+		return ExecuteOutcome{}, err
+	}
+	payloadDigest := proofs.SHA256Hex(payloadJCS)
+	idemKey := cmd.Caller.TenantID + ":" + cmd.IdempotencyKey
+	resLockKey := cmd.Caller.TenantID + ":" + resourceKey
+
+	// Step 1: 5-Case Idempotency check.
+	o.mu.Lock()
+	if existingID, ok := o.executionsByIdem[idemKey]; ok {
+		entry := o.executionsByID[existingID]
+		if entry.rec.PayloadDigest != payloadDigest {
+			o.mu.Unlock()
+			return ExecuteOutcome{}, idempotency.ErrPayloadConflict
+		}
+		out := entry.outcome
+		out.IdempotentHit = true
+		o.mu.Unlock()
+		return out, nil
+	}
+
+	// Unique partial-index resource lock check (SERIALIZED across different idempotency keys).
+	if _, locked := o.activeResources[resLockKey]; locked {
+		o.mu.Unlock()
+		return ExecuteOutcome{}, idempotency.ErrResourceInFlight
+	}
+
+	execID := newID("exec")
+	entry := &execEntry{
+		rec: ExecutionRecord{
+			ExecutionID:        execID,
+			TenantID:           cmd.Caller.TenantID,
+			ExecutionContextID: cmd.Caller.ExecutionContextID,
+			AgentID:            cmd.Caller.AgentID,
+			PrincipalID:        cmd.Caller.PrincipalID,
+			ToolName:           cmd.Tool,
+			ManifestVersion:    o.manifest.ManifestVersion,
+			ResourceKey:        resourceKey,
+			IdempotencyKey:     cmd.IdempotencyKey,
+			PayloadDigest:      payloadDigest,
+			State:              StateReceived,
+		},
+		cmd:            cmd,
+		tokenizedInput: tokenized,
+	}
+	o.executionsByID[execID] = entry
+	o.executionsByIdem[idemKey] = execID
+	o.activeResources[resLockKey] = execID
+	o.mu.Unlock()
+
+	return o.runPipeline(ctx, entry, resLockKey, payloadDigest, false)
+}
+
+func (o *Orchestrator) SubmitApproval(ctx context.Context, cmd ApprovalCommand) (ExecuteOutcome, error) {
+	o.mu.Lock()
+	entry, ok := o.executionsByID[cmd.ExecutionID]
+	if !ok {
+		o.mu.Unlock()
+		return ExecuteOutcome{}, ErrExecutionNotFound
+	}
+	if err := approvals.ValidateSoD(entry.rec.PrincipalID, cmd.ApproverID, true); err != nil {
+		o.mu.Unlock()
+		return ExecuteOutcome{}, err
+	}
+	key := approvals.ApprovalKey{
+		ApprovalID:   cmd.ApprovalID,
+		ActionDigest: entry.rec.PayloadDigest,
+		SessionID:    cmd.SessionID,
+	}
+	if o.consumedApprovals[key] {
+		o.mu.Unlock()
+		return ExecuteOutcome{}, approvals.ErrApprovalAlreadyUsed
+	}
+	if entry.rec.State != StateAwaitingApproval {
+		o.mu.Unlock()
+		return ExecuteOutcome{}, fmt.Errorf("execution %s is in state %s, not AWAITING_APPROVAL", cmd.ExecutionID, entry.rec.State)
+	}
+	o.consumedApprovals[key] = true
+
+	resLockKey := entry.rec.TenantID + ":" + entry.rec.ResourceKey
+	if cmd.Decision == "REJECTED" {
+		_ = CanTransition(entry.rec.State, StateDenied)
+		entry.rec.State = StateDenied
+		delete(o.activeResources, resLockKey)
+		entry.outcome.State = StateDenied
+		entry.outcome.Verdict = policy.VerdictDeny
+		entry.outcome.ReasonCodes = []string{"human_approval_rejected"}
+		out := entry.outcome
+		o.mu.Unlock()
+		return out, nil
+	}
+
+	// Mandatory post-approval transition: AWAITING_APPROVAL -> RE_EVALUATING (never straight to EXECUTING).
+	_ = CanTransition(entry.rec.State, StateReEvaluating)
+	entry.rec.State = StateReEvaluating
+	o.activeResources[resLockKey] = entry.rec.ExecutionID
+	payloadDigest := entry.rec.PayloadDigest
+	o.mu.Unlock()
+
+	return o.runPipeline(ctx, entry, resLockKey, payloadDigest, true)
+}
+
+func (o *Orchestrator) runPipeline(
+	ctx context.Context,
+	entry *execEntry,
+	resLockKey string,
+	payloadDigest string,
+	isPostApproval bool,
+) (ExecuteOutcome, error) {
+	now := time.Now().UTC()
+
+	if !isPostApproval {
+		o.setState(entry, StateEvaluating)
+	}
+
+	// Step 2: Fetch fresh cross-system state snapshot via singleflight coalescer.
+	erpResp, err := o.fetcher.Fetch(ctx, o.adapter, connectors.FetchStateRequest{
+		TenantID:   entry.rec.TenantID,
+		SourceID:   "erp_invoices",
+		ResourceID: entry.rec.ResourceKey,
+	})
+	if err != nil {
+		return o.failClosedRefuse(entry, resLockKey, payloadDigest, "state_fetch_failed:erp_invoices")
+	}
+
+	crmResp, err := o.fetcher.Fetch(ctx, o.adapter, connectors.FetchStateRequest{
+		TenantID:   entry.rec.TenantID,
+		SourceID:   "crm_accounts",
+		ResourceID: "acct_acme_01",
+	})
+	if err != nil {
+		return o.failClosedRefuse(entry, resLockKey, payloadDigest, "state_fetch_failed:crm_accounts")
+	}
+
+	snap, err := snapshots.Build(
+		newID("snap"),
+		entry.rec.TenantID,
+		now,
+		time.Duration(o.manifest.StateRequirements.Consistency.MaxSourceSkewMs)*time.Millisecond,
+		[]snapshots.Requirement{
+			{SourceID: "erp_invoices", MaxAge: 30 * time.Second, RequiredConsistency: snapshots.ConsistencyFenced},
+			{SourceID: "crm_accounts", MaxAge: 60 * time.Second, RequiredConsistency: snapshots.ConsistencyObserved},
+		},
+		[]snapshots.SourceVersion{
+			{SourceID: "erp_invoices", Version: erpResp.Version, ObservedAt: now, SourceUpdatedAt: erpResp.SourceUpdatedAt, ConsistencyLevel: snapshots.ConsistencyFenced, Data: erpResp.Data},
+			{SourceID: "crm_accounts", Version: crmResp.Version, ObservedAt: now, SourceUpdatedAt: crmResp.SourceUpdatedAt, ConsistencyLevel: snapshots.ConsistencyObserved, Data: crmResp.Data},
+		},
+	)
+	if err != nil {
+		return o.failClosedRefuse(entry, resLockKey, payloadDigest, "not_assessable:"+err.Error())
+	}
+
+	// Step 3: Resolve active policy + dynamic Risk/Finance parameters.
+	effectivePol := *o.basePolicy
+	if ov, err := o.paramStore.GetOverride(ctx, entry.rec.TenantID, effectivePol.PolicyID); err == nil && ov != nil {
+		effectivePol.Mode = ov.Mode
+		if ov.Params != nil {
+			effectivePol.Params = ov.Params
+		}
+	}
+
+	eng, err := policy.NewEngine(effectivePol)
+	if err != nil {
+		return o.failClosedRefuse(entry, resLockKey, payloadDigest, "policy_compile_error")
+	}
+
+	amountMinor := extractInt64(entry.tokenizedInput["amount_minor"])
+	bucketKey := entry.rec.TenantID + ":vendor_30d"
+	o.mu.Lock()
+	currentReserved := o.vendorReserved[bucketKey]
+	o.mu.Unlock()
+
+	evalRes, err := eng.Evaluate(policy.EvalInput{
+		Input: entry.tokenizedInput,
+		State: map[string]any{
+			"erp_invoices": erpResp.Data,
+			"crm_accounts": crmResp.Data,
+		},
+		Budgets: map[string]any{
+			"vendor_30d_reserved_minor": currentReserved,
+		},
+	})
+	if err != nil {
+		return o.failClosedRefuse(entry, resLockKey, payloadDigest, "policy_eval_error")
+	}
+
+	// If post-approval, an ESCALATE verdict on autonomous_ceiling is satisfied by the consumed approval.
+	if isPostApproval && evalRes.Verdict == policy.VerdictEscalate {
+		evalRes.Verdict = policy.VerdictAllow
+		evalRes.ReasonCodes = append(evalRes.ReasonCodes, "human_approval_verified")
+	}
+
+	if evalRes.Verdict == policy.VerdictEscalate {
+		o.setState(entry, StateAwaitingApproval)
+		o.releaseResourceLock(resLockKey)
+		signedDec := o.signDecision(entry, effectivePol, snap, payloadDigest, evalRes)
+		return o.finishOutcome(entry, StateAwaitingApproval, evalRes.Verdict, evalRes.ReasonCodes, "", &signedDec, nil), nil
+	}
+
+	if evalRes.Verdict == policy.VerdictDeny || evalRes.Verdict == policy.VerdictRefuse {
+		target := StateDenied
+		if evalRes.Verdict == policy.VerdictRefuse {
+			target = StateRefused
+		}
+		o.setState(entry, target)
+		o.releaseResourceLock(resLockKey)
+		signedDec := o.signDecision(entry, effectivePol, snap, payloadDigest, evalRes)
+		return o.finishOutcome(entry, target, evalRes.Verdict, evalRes.ReasonCodes, "", &signedDec, nil), nil
+	}
+
+	// Step 4: RESERVING (FENCED ERP ETag lock + atomic aggregate budget reservation).
+	o.setState(entry, StateReserving)
+	if o.BeforePreCommitHook != nil {
+		o.BeforePreCommitHook(entry.rec.ResourceKey)
+	}
+
+	if _, err := o.adapter.LockInvoiceConditional(entry.rec.ResourceKey, erpResp.Version); err != nil {
+		return o.failClosedRefuse(entry, resLockKey, payloadDigest, "fenced_pre_commit_rejected:etag_mismatch")
+	}
+
+	vendorCap := extractInt64(effectivePol.Params["vendor_30d_cap_minor"])
+	o.mu.Lock()
+	if vendorCap > 0 && (o.vendorReserved[bucketKey]+amountMinor) > vendorCap {
+		o.mu.Unlock()
+		o.adapter.UnlockInvoice(entry.rec.ResourceKey)
+		o.setState(entry, StateDenied)
+		o.releaseResourceLock(resLockKey)
+		signedDec := o.signDecision(entry, effectivePol, snap, payloadDigest, policy.EvalResult{
+			PolicyID:    effectivePol.PolicyID,
+			Verdict:     policy.VerdictDeny,
+			ReasonCodes: []string{budgets.ErrBudgetExceeded.Error()},
+		})
+		return o.finishOutcome(entry, StateDenied, policy.VerdictDeny, []string{"budget_exceeded"}, "", &signedDec, nil), nil
+	}
+	o.vendorReserved[bucketKey] += amountMinor
+	entry.budgetReserved = amountMinor
+	o.mu.Unlock()
+
+	// Step 5: SIGNING_DECISION (only AFTER pre-commit reservation succeeded).
+	o.setState(entry, StateSigningDecision)
+	signedDec := o.signDecision(entry, effectivePol, snap, payloadDigest, evalRes)
+
+	// Step 6: EXECUTING upstream call.
+	o.setState(entry, StateExecuting)
+	execResp, execErr := o.adapter.Execute(ctx, connectors.ExecuteRequest{
+		TenantID:       entry.rec.TenantID,
+		ExecutionID:    entry.rec.ExecutionID,
+		IdempotencyKey: entry.rec.IdempotencyKey,
+		ToolName:       entry.rec.ToolName,
+		Params:         entry.tokenizedInput,
+	})
+
+	if errors.Is(execErr, reference.ErrDeterministicReject) {
+		// Deterministic rejection: safe to unlock ERP & release budget.
+		o.adapter.UnlockInvoice(entry.rec.ResourceKey)
+		o.mu.Lock()
+		o.vendorReserved[bucketKey] -= entry.budgetReserved
+		entry.budgetReserved = 0
+		o.mu.Unlock()
+		o.setState(entry, StateDenied)
+		o.releaseResourceLock(resLockKey)
+		signedOut := o.signOutcome(entry, signedDec, "refused", "", "deterministic_reject")
+		return o.finishOutcome(entry, StateDenied, evalRes.Verdict, []string{"upstream_deterministic_reject"}, "", &signedDec, &signedOut), nil
+	}
+
+	if errors.Is(execErr, reference.ErrUpstreamTimeout) {
+		// Scenario 6: UNKNOWN_OUTCOME -> NEVER auto-unlock ERP or release budget; reconcile instead!
+		o.setState(entry, StateUnknownOutcome)
+		recOut, recErr := recovery.ReconcileUnknown(ctx, o.adapter, entry.rec.TenantID, entry.rec.IdempotencyKey)
+		if recErr == nil && recOut.Resolved {
+			o.setState(entry, StateCommitted)
+			o.releaseResourceLock(resLockKey)
+			signedOut := o.signOutcome(entry, signedDec, "executed", recOut.UpstreamRef, recOut.UpstreamRef)
+			return o.finishOutcome(entry, StateCommitted, evalRes.Verdict, []string{"reconciled_after_timeout"}, recOut.UpstreamRef, &signedDec, &signedOut), nil
+		}
+		o.setState(entry, StateEscalated)
+		return o.finishOutcome(entry, StateEscalated, evalRes.Verdict, []string{"unknown_outcome_escalated"}, "", &signedDec, nil), nil
+	}
+
+	if execErr != nil {
+		o.setState(entry, StateEscalated)
+		return o.finishOutcome(entry, StateEscalated, evalRes.Verdict, []string{execErr.Error()}, "", &signedDec, nil), nil
+	}
+
+	// Step 7: COMMITTED + Outcome Receipt (separate Executor Ed25519 key).
+	o.setState(entry, StateCommitted)
+	o.releaseResourceLock(resLockKey)
+	signedOut := o.signOutcome(entry, signedDec, "executed", execResp.UpstreamRef, execResp.EffectDigest)
+	return o.finishOutcome(entry, StateCommitted, evalRes.Verdict, evalRes.ReasonCodes, execResp.UpstreamRef, &signedDec, &signedOut), nil
+}
+
+func (o *Orchestrator) GetExecution(id string) (*ExecuteOutcome, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	entry, ok := o.executionsByID[id]
+	if !ok {
+		return nil, false
+	}
+	cp := entry.outcome
+	return &cp, true
+}
+
+func (o *Orchestrator) GetReceipts(executionID string) ([]proofs.SignedReceipt, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	entry, ok := o.executionsByID[executionID]
+	if !ok {
+		return nil, false
+	}
+	cp := make([]proofs.SignedReceipt, len(entry.receipts))
+	copy(cp, entry.receipts)
+	return cp, true
+}
+
+func (o *Orchestrator) failClosedRefuse(entry *execEntry, resLockKey, payloadDigest, reason string) (ExecuteOutcome, error) {
+	o.setState(entry, StateRefused)
+	o.releaseResourceLock(resLockKey)
+	signedDec := o.signDecision(entry, *o.basePolicy, nil, payloadDigest, policy.EvalResult{
+		PolicyID:    o.basePolicy.PolicyID,
+		Verdict:     policy.VerdictRefuse,
+		ReasonCodes: []string{reason},
+	})
+	return o.finishOutcome(entry, StateRefused, policy.VerdictRefuse, []string{reason}, "", &signedDec, nil), nil
+}
+
+func (o *Orchestrator) signDecision(
+	entry *execEntry,
+	pol policy.Policy,
+	snap *snapshots.StateSnapshot,
+	payloadDigest string,
+	evalRes policy.EvalResult,
+) proofs.SignedReceipt {
+	now := time.Now().UTC()
+	decID := newID("dec")
+	var evRefs []proofs.EvidenceRef
+	if snap != nil {
+		for _, v := range snap.Versions {
+			evRefs = append(evRefs, proofs.EvidenceRef{
+				Relation:    fmt.Sprintf("state:%s:%s", v.SourceID, v.Version),
+				Consistency: v.ConsistencyLevel,
+				Digest:      proofs.Digest{SHA256: snap.StateDigest},
+			})
+		}
+	}
+
+	dr := proofs.DecisionReceipt{
+		SchemaVersion: "0.1.0",
+		DecisionID:    decID,
+		DecisionType:  "preActionAuthorization",
+		DecidedAt:     now.Format(time.RFC3339Nano),
+		DecisionMaker: proofs.ActorRef{ID: o.GateSignerID},
+		Agent:         proofs.ActorRef{ID: entry.rec.AgentID},
+		Principal:     proofs.ActorRef{ID: entry.rec.PrincipalID},
+		ProposedAction: proofs.ProposedAction{
+			ActionType:       entry.rec.ToolName,
+			Method:           "write",
+			ParametersDigest: proofs.Digest{SHA256: payloadDigest},
+		},
+		PolicyBoundary: proofs.PolicyBoundary{
+			PolicyEngine: "detent/cel",
+			PolicyID:     pol.PolicyID,
+			DecisionPath: entry.rec.ToolName,
+			PolicyDigest: proofs.Digest{SHA256: proofs.SHA256Hex([]byte(pol.PolicyID))},
+		},
+		EvidenceRefs: evRefs,
+		Decision: proofs.DecisionOutcome{
+			Verdict:     evalRes.Verdict,
+			ReasonCodes: evalRes.ReasonCodes,
+		},
+		Privacy: proofs.PrivacyNotice{
+			RawInputsIncluded: false,
+			RedactionProfile:  "detent-fin-hmac-v1",
+		},
+		Validity: proofs.ValidityWindow{
+			Audience:  []string{o.ExecSignerID},
+			Nonce:     decID,
+			ExpiresAt: now.Add(5 * time.Minute).Format(time.RFC3339Nano),
+		},
+	}
+
+	signed, _ := proofs.SignDecisionReceipt(dr, o.gatePriv)
+	o.mu.Lock()
+	entry.receipts = append(entry.receipts, signed)
+	o.mu.Unlock()
+	return signed
+}
+
+func (o *Orchestrator) signOutcome(
+	entry *execEntry,
+	decision proofs.SignedReceipt,
+	status string,
+	upstreamRef string,
+	effectSeed string,
+) proofs.SignedReceipt {
+	or := proofs.OutcomeReceipt{
+		SchemaVersion: "0.1.0",
+		OutcomeID:     newID("out"),
+		RecordedAt:    time.Now().UTC().Format(time.RFC3339Nano),
+		Executor:      proofs.ActorRef{ID: o.ExecSignerID},
+		DecisionRef:   proofs.Digest{SHA256: decision.ContentSHA256},
+		Status:        status,
+		UpstreamRef:   upstreamRef,
+		EffectDigest:  proofs.Digest{SHA256: proofs.SHA256Hex([]byte(effectSeed))},
+	}
+	signed, _ := proofs.SignOutcomeReceipt(or, o.execPriv)
+	o.mu.Lock()
+	entry.receipts = append(entry.receipts, signed)
+	o.mu.Unlock()
+	return signed
+}
+
+func (o *Orchestrator) setState(entry *execEntry, next State) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	entry.rec.State = next
+}
+
+func (o *Orchestrator) releaseResourceLock(resLockKey string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.activeResources, resLockKey)
+}
+
+func (o *Orchestrator) finishOutcome(
+	entry *execEntry,
+	st State,
+	verdict policy.Verdict,
+	reasons []string,
+	upstreamRef string,
+	dec *proofs.SignedReceipt,
+	out *proofs.SignedReceipt,
+) ExecuteOutcome {
+	res := ExecuteOutcome{
+		ExecutionID:     entry.rec.ExecutionID,
+		State:           st,
+		Verdict:         verdict,
+		ReasonCodes:     reasons,
+		UpstreamRef:     upstreamRef,
+		DecisionReceipt: dec,
+		OutcomeReceipt:  out,
+	}
+	o.mu.Lock()
+	entry.outcome = res
+	o.mu.Unlock()
+	return res
+}
+
+func (o *Orchestrator) tokenizeInput(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		if k == "recipient" {
+			if s, ok := v.(string); ok {
+				out["recipient_hmac"] = proofs.KeyedHMAC(o.hmacSecret, s)
+				continue
+			}
+		}
+		if k == "amount_minor" {
+			out[k] = extractInt64(v)
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+func extractInt64(v any) int64 {
+	switch n := v.(type) {
+	case int64:
+		return n
+	case int:
+		return int64(n)
+	case float64:
+		return int64(n)
+	default:
+		return 0
+	}
+}
+
+func newID(prefix string) string {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	return fmt.Sprintf("%s_%s", prefix, hex.EncodeToString(b[:]))
+}

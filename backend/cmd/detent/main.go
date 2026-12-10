@@ -1,0 +1,172 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/detent-dev/detent/internal/connectors"
+	"github.com/detent-dev/detent/internal/connectors/reference"
+	"github.com/detent-dev/detent/internal/db"
+	"github.com/detent-dev/detent/internal/execution/coordinator"
+	"github.com/detent-dev/detent/internal/gateway"
+	"github.com/detent-dev/detent/internal/policy"
+	"github.com/detent-dev/detent/internal/proofs"
+)
+
+func main() {
+	loadDotEnv(".env")
+
+	// Support offline receipt verification CLI: `detent verify -receipt <file> -pubkey <base64>`
+	if len(os.Args) > 1 && os.Args[1] == "verify" {
+		runVerifyCLI(os.Args[2:])
+		return
+	}
+
+	defaultAddr := os.Getenv("DETENT_ADDR")
+	if defaultAddr == "" {
+		defaultAddr = ":8080"
+	}
+	addr := flag.String("addr", defaultAddr, "HTTP listen address")
+	manifestPath := flag.String("manifest", filepath.Join("manifests", "payouts-disburse.yaml"), "Tool manifest path")
+	policyPath := flag.String("policy", filepath.Join("manifests", "payout-control.yaml"), "CEL policy path")
+	migrationsDir := flag.String("migrations", "migrations", "PostgreSQL migrations directory")
+	flag.Parse()
+
+	manifest, err := connectors.LoadManifestFile(*manifestPath)
+	if err != nil {
+		log.Fatalf("load manifest: %v", err)
+	}
+	pol, err := policy.LoadPolicyFile(*policyPath)
+	if err != nil {
+		log.Fatalf("load policy: %v", err)
+	}
+
+	hmacSecret := []byte(os.Getenv("DETENT_HMAC_SECRET"))
+	if len(hmacSecret) == 0 {
+		hmacSecret = []byte("dev-hmac-secret-change-me")
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var paramStore policy.ParamStore = policy.NewMemoryParamStore()
+	if databaseURL := os.Getenv("DATABASE_URL"); databaseURL != "" {
+		dbCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		pool, err := db.Connect(dbCtx, databaseURL)
+		cancel()
+		if err != nil {
+			log.Fatalf("connect postgres: %v", err)
+		}
+		defer pool.Close()
+
+		migCtx, migCancel := context.WithTimeout(ctx, 15*time.Second)
+		if err := db.RunMigrations(migCtx, pool, *migrationsDir); err != nil {
+			migCancel()
+			log.Fatalf("run migrations: %v", err)
+		}
+		migCancel()
+
+		paramStore = policy.NewPGParamStore(pool)
+		log.Printf("connected to PostgreSQL and verified migrations in %s", *migrationsDir)
+	} else {
+		log.Printf("DATABASE_URL not set; running with in-memory dev stores")
+	}
+
+	adapter := reference.NewAdapter(hmacSecret)
+	orch, err := coordinator.NewOrchestrator(manifest, pol, paramStore, adapter, hmacSecret)
+	if err != nil {
+		log.Fatalf("init orchestrator: %v", err)
+	}
+	if gateID := os.Getenv("DETENT_GATE_SIGNER_ID"); gateID != "" {
+		orch.GateSignerID = gateID
+	}
+	if execID := os.Getenv("DETENT_EXECUTOR_SIGNER_ID"); execID != "" {
+		orch.ExecSignerID = execID
+	}
+
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           gateway.NewHandler(orch),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	go func() {
+		log.Printf("detent server listening on %s (tool=%s policy=%s)", *addr, manifest.Tool, pol.PolicyID)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("server error: %v", err)
+		}
+	}()
+
+	<-ctx.Done()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		fmt.Fprintf(os.Stderr, "graceful shutdown failed: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func runVerifyCLI(args []string) {
+	fs := flag.NewFlagSet("verify", flag.ExitOnError)
+	receiptPath := fs.String("receipt", "", "Path to SignedReceipt JSON file")
+	pubKeyB64 := fs.String("pubkey", "", "Base64-encoded Ed25519 public key")
+	_ = fs.Parse(args)
+
+	if *receiptPath == "" || *pubKeyB64 == "" {
+		fmt.Fprintln(os.Stderr, "usage: detent verify -receipt <file.json> -pubkey <base64-ed25519-pub>")
+		os.Exit(2)
+	}
+	raw, err := os.ReadFile(*receiptPath)
+	if err != nil {
+		log.Fatalf("read receipt: %v", err)
+	}
+	var receipt proofs.SignedReceipt
+	if err := json.Unmarshal(raw, &receipt); err != nil {
+		log.Fatalf("decode receipt: %v", err)
+	}
+	pubBytes, err := base64.StdEncoding.DecodeString(*pubKeyB64)
+	if err != nil || len(pubBytes) != ed25519.PublicKeySize {
+		log.Fatalf("invalid base64 ed25519 public key")
+	}
+	if err := proofs.VerifyLayer1(receipt, ed25519.PublicKey(pubBytes)); err != nil {
+		log.Fatalf("Layer 1 verification FAILED: %v", err)
+	}
+	fmt.Printf("Layer 1 verification PASSED (receipt=%s signer=%s sha256=%s)\n", receipt.ReceiptID, receipt.SignerID, receipt.ContentSHA256)
+}
+
+func loadDotEnv(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		if os.Getenv(k) == "" {
+			_ = os.Setenv(k, v)
+		}
+	}
+}

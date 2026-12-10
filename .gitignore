@@ -8,6 +8,18 @@ dist-ssr/
 *.tsbuildinfo
 .vite/
 
+# Go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.out
+backend/bin/
+backend/detent
+
 # Environment variables
 .env
 .env.*

@@ -1,0 +1,27 @@
+policy_id: POL-BOUNDED-PAYOUT@v1
+target_tool: payouts.disburse_invoice
+mode: enforce
+fail_closed_on_stale_state: true
+
+params:
+  autonomous_ceiling_minor: 50000
+  vendor_30d_cap_minor: 5000000
+  approvers: ["treasury-ops"]
+
+rules:
+  - id: cross_system_and_provenance_check
+    expr: >
+      state.erp_invoices.status == "approved" &&
+      state.erp_invoices.open_dispute == false &&
+      state.crm_accounts.payout_hold == false &&
+      input.recipient_hmac == state.erp_invoices.verified_vendor_hmac &&
+      input.amount_minor <= state.erp_invoices.payable_balance_minor &&
+      (budgets.vendor_30d_reserved_minor + input.amount_minor) <= params.vendor_30d_cap_minor
+    on_fail: DENY
+
+  - id: bounded_autonomy_ceiling
+    expr: input.amount_minor > params.autonomous_ceiling_minor
+    on_match: ESCALATE
+    approvers_ref: params.approvers
+    segregation_of_duties:
+      disallow_requester: true

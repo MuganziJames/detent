@@ -1,0 +1,39 @@
+tool: payouts.disburse_invoice
+manifest_version: "1.0.0"
+adapter: customer-payout-adapter
+resource_key_expr: "input.invoice_id"
+reversibility: irreversible
+
+execution_capabilities:
+  idempotency:
+    supported: true
+    strategy: provider_key
+    header: Idempotency-Key
+    retention_seconds: 86400
+  reconciliation:
+    supported: true
+    strategy: lookup_by_idempotency_key
+  concurrency:
+    strategy: detent_serialized
+  compensation:
+    supported: false
+  outcome_verification:
+    strategy: provider_resource_lookup
+
+pre_commit_reservation:
+  source: erp_invoices
+  action: erp.lock_invoice_for_payout
+  release_on_deterministic_reject: erp.unlock_invoice
+
+state_requirements:
+  consistency:
+    max_source_skew_ms: 5000
+    require_all_sources: true
+    fail_closed: true
+  sources:
+    - source: erp_invoices
+      max_age_ms: 30000
+      required_consistency: FENCED
+    - source: crm_accounts
+      max_age_ms: 60000
+      required_consistency: OBSERVED

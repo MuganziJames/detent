@@ -1,189 +1,103 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ConsoleLayout } from '../components/ConsoleLayout';
-import { executePayout, listExecutions, type ExecutionOutcome } from '../lib/api';
-
-const SAMPLE_EXECUTIONS: ExecutionOutcome[] = [
-  {
-    execution_id: 'exec_sample_01',
-    state: 'COMMITTED',
-    verdict: 'ALLOW',
-    reason_codes: ['policy_passed'],
-    upstream_ref: 'pay_exec_sample_01',
-  },
-  {
-    execution_id: 'exec_sample_02',
-    state: 'AWAITING_APPROVAL',
-    verdict: 'ESCALATE',
-    reason_codes: ['rule_matched:bounded_autonomy_ceiling'],
-  },
-];
+import { ActivityRow, Card, OfflineNotice, PageHeader, Stat, ghostBtn, primaryBtn } from '../components/ConsoleUI';
+import { executePayout } from '../lib/api';
+import { amountOf, money, plainStatus } from '../lib/plain';
+import { useExecutions } from '../lib/useExecutions';
 
 export function ConsolePage() {
-  const [executions, setExecutions] = useState<ExecutionOutcome[]>(SAMPLE_EXECUTIONS);
-  const [selected, setSelected] = useState<ExecutionOutcome | null>(null);
+  const { items, offline, reload } = useExecutions();
   const [busy, setBusy] = useState(false);
-  const [statusMsg, setStatusMsg] = useState('');
+  const [msg, setMsg] = useState('');
 
-  async function refresh() {
-    try {
-      const live = await listExecutions();
-      if (live.length > 0) setExecutions(live);
-    } catch {
-      // Keep sample rows when backend is offline.
-    }
-  }
+  const paid = items.filter((e) => e.state === 'COMMITTED');
+  const waiting = items.filter((e) => e.state === 'AWAITING_APPROVAL');
+  const stopped = items.filter((e) => plainStatus(e).tone === 'bad');
+  const protectedTotal = items
+    .filter((e) => e.state !== 'COMMITTED')
+    .reduce((sum, e) => sum + (amountOf(e) ?? 0), 0);
 
-  useEffect(() => {
-    refresh();
-  }, []);
-
-  async function runLiveCall(amountMinor: number, invoiceId: string) {
+  async function tryPayment(cents: number, invoice: string) {
     setBusy(true);
-    setStatusMsg('');
+    setMsg('');
     try {
       const res = await executePayout({
-        invoice_id: invoiceId,
+        invoice_id: invoice,
         recipient: 'vendor_acme_01',
-        amount_minor: amountMinor,
+        amount_minor: cents,
         idempotency_key: `ui_${Date.now()}`,
       });
-      setExecutions((prev) => [res, ...prev]);
-      setSelected(res);
-      setStatusMsg(`Executed ${res.execution_id}: ${res.state} (${res.verdict})`);
-    } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Backend unreachable on localhost:8080');
+      setMsg(`Test payment: ${plainStatus(res).label}. ${plainStatus(res).detail}`);
+      await reload();
+    } catch {
+      setMsg('Could not run the test payment. Please check the service is running.');
     } finally {
       setBusy(false);
     }
   }
 
-  const verdictBadge = (v: string) => {
-    if (v === 'ALLOW') return 'bg-success-container text-on-success-container';
-    if (v === 'ESCALATE') return 'bg-warning-container text-on-warning-container';
-    return 'bg-error-container text-on-error-container';
-  };
-
   return (
     <ConsoleLayout>
       <div className="flex flex-col gap-gutter-lg">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
-          <div>
-            <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
-              Live Guardrail Console
-            </h1>
-            <p className="font-body text-body-md text-on-surface-variant">
-              Real-time transaction verification stream and cryptographic decision receipts.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-gutter-sm">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => runLiveCall(40000, 'inv_1001')}
-              className="px-gutter-md py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-container font-label text-label-md cursor-pointer disabled:opacity-50"
-            >
-              Simulate $400 Payout
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => runLiveCall(120000, 'inv_2002')}
-              className="px-gutter-md py-gutter-sm rounded bg-surface-container-lowest text-on-surface border border-outline-variant hover:bg-surface-container-low font-label text-label-md cursor-pointer disabled:opacity-50"
-            >
-              Simulate $1,200 Escalation
-            </button>
-          </div>
-        </div>
+        <PageHeader
+          title="Welcome back"
+          subtitle="Here is what your AI assistants have been doing with money today, and what needs you."
+        />
+        {offline && <OfflineNotice />}
 
-        {statusMsg && (
-          <div className="p-gutter-sm rounded bg-surface-container-lowest border border-outline-variant font-mono text-mono-sm text-on-surface">
-            {statusMsg}
-          </div>
+        {waiting.length > 0 && (
+          <Link
+            to="/console/approvals"
+            className="p-gutter-md rounded-md bg-warning-container text-on-warning-container flex items-center justify-between gap-gutter-md"
+          >
+            <span className="font-title text-title-sm">
+              {waiting.length} payment{waiting.length === 1 ? '' : 's'} waiting for your decision
+            </span>
+            <span className="font-label text-label-md">Review now</span>
+          </Link>
         )}
 
-        {/* KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md">
-          <div className="p-gutter-md rounded-md bg-surface-container-lowest border border-outline-variant">
-            <span className="font-label text-label-sm text-on-surface-variant">TOTAL EXECUTIONS</span>
-            <p className="font-headline text-headline-md text-on-surface tabular-nums pt-1">
-              {executions.length}
-            </p>
-          </div>
-          <div className="p-gutter-md rounded-md bg-surface-container-lowest border border-outline-variant">
-            <span className="font-label text-label-sm text-on-surface-variant">COMMITTED</span>
-            <p className="font-headline text-headline-md text-success tabular-nums pt-1">
-              {executions.filter((e) => e.state === 'COMMITTED').length}
-            </p>
-          </div>
-          <div className="p-gutter-md rounded-md bg-surface-container-lowest border border-outline-variant">
-            <span className="font-label text-label-sm text-on-surface-variant">AWAITING APPROVAL</span>
-            <p className="font-headline text-headline-md text-warning tabular-nums pt-1">
-              {executions.filter((e) => e.state === 'AWAITING_APPROVAL').length}
-            </p>
-          </div>
-          <div className="p-gutter-md rounded-md bg-surface-container-lowest border border-outline-variant">
-            <span className="font-label text-label-sm text-on-surface-variant">DENIED / REFUSED</span>
-            <p className="font-headline text-headline-md text-error tabular-nums pt-1">
-              {executions.filter((e) => e.state === 'DENIED' || e.state === 'REFUSED').length}
-            </p>
-          </div>
+          <Stat label="PAYMENTS CHECKED" value={items.length} hint="All requests from your AI" />
+          <Stat label="PAID" value={paid.length} hint="Passed every safety check" />
+          <Stat label="NEEDS APPROVAL" value={waiting.length} hint="Waiting for a person" />
+          <Stat label="STOPPED" value={stopped.length} hint={protectedTotal > 0 ? `${money(protectedTotal)} held back` : 'Blocked by a rule'} />
         </div>
 
-        {/* Stream Table */}
-        <div className="rounded-md bg-surface-container-lowest border border-outline-variant overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[600px]">
-            <thead className="bg-surface-container-low border-b border-outline-variant">
-              <tr>
-                <th className="p-gutter-md font-label text-label-md text-on-surface-variant">Execution ID</th>
-                <th className="p-gutter-md font-label text-label-md text-on-surface-variant">State</th>
-                <th className="p-gutter-md font-label text-label-md text-on-surface-variant">Verdict</th>
-                <th className="p-gutter-md font-label text-label-md text-on-surface-variant">Reason</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-outline-variant">
-              {executions.map((item) => (
-                <tr
-                  key={item.execution_id}
-                  onClick={() => setSelected(item)}
-                  className="hover:bg-surface-container-low cursor-pointer transition-colors duration-state-change"
-                >
-                  <td className="p-gutter-md font-mono text-mono-sm text-on-surface">{item.execution_id}</td>
-                  <td className="p-gutter-md font-mono text-mono-sm text-on-surface-variant">{item.state}</td>
-                  <td className="p-gutter-md">
-                    <span className={`px-2 py-0.5 rounded-full font-label text-label-sm ${verdictBadge(item.verdict)}`}>
-                      {item.verdict}
-                    </span>
-                  </td>
-                  <td className="p-gutter-md font-body text-body-sm text-on-surface-variant">
-                    {(item.reason_codes || []).join(', ') || 'policy_passed'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Receipt Inspector */}
-        {selected && (
-          <div className="p-gutter-md rounded-md bg-surface-container-lowest border border-outline-variant flex flex-col gap-gutter-sm">
-            <div className="flex items-center justify-between">
-              <h2 className="font-headline text-title-lg text-on-surface">
-                Inspector: {selected.execution_id}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setSelected(null)}
-                className="font-label text-label-sm text-on-surface-variant hover:text-on-surface cursor-pointer"
-              >
-                Close
-              </button>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-md">
+          <Card className="lg:col-span-2">
+            <div className="flex items-center justify-between pb-gutter-sm">
+              <h2 className="font-title text-title-md text-on-surface">Recent activity</h2>
+              <Link to="/console/activity" className="font-label text-label-md text-primary">
+                See all
+              </Link>
             </div>
-            <pre className="p-gutter-md rounded bg-inverse-surface text-white/90 font-mono text-mono-sm overflow-x-auto">
-              {JSON.stringify(selected, null, 2)}
-            </pre>
-          </div>
-        )}
+            {items.length === 0 ? (
+              <p className="font-body text-body-sm text-on-surface-variant py-gutter-md">
+                Nothing yet. Try a test payment to see how Detent protects you.
+              </p>
+            ) : (
+              items.slice(0, 6).map((e) => <ActivityRow key={e.execution_id} e={e} />)
+            )}
+          </Card>
+
+          <Card className="flex flex-col gap-gutter-sm">
+            <h2 className="font-title text-title-md text-on-surface">Try it out</h2>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              Send a pretend payment to see what happens. No real money moves.
+            </p>
+            <button type="button" disabled={busy} onClick={() => tryPayment(40000, 'inv_1001')} className={primaryBtn}>
+              Pay a $400 invoice
+            </button>
+            <button type="button" disabled={busy} onClick={() => tryPayment(120000, 'inv_2002')} className={ghostBtn}>
+              Pay a $1,200 invoice
+            </button>
+            {msg && <p className="font-body text-body-sm text-on-surface">{msg}</p>}
+          </Card>
+        </div>
       </div>
     </ConsoleLayout>
   );
 }
+

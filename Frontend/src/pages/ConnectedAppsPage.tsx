@@ -1,63 +1,35 @@
 import { ConsoleLayout } from '../components/ConsoleLayout';
+import { Card, PageHeader } from '../components/ConsoleUI';
 
-const CONNECTED_ADAPTERS = [
-  {
-    name: 'payouts.disburse_invoice',
-    adapter: 'customer-payout-adapter',
-    consistency: 'SERIALIZED + FENCED (erp_invoices)',
-    reversibility: 'irreversible',
-    capabilities: 'Idempotency-Key · Lookup Reconcile · ETag Pre-Commit Lock',
-  },
-  {
-    name: 'erp_invoices',
-    adapter: 'state-provider-erp',
-    consistency: 'FENCED (ETag / If-Match)',
-    reversibility: 'pre_commit_reservation',
-    capabilities: 'max_age_ms: 30000 · singleflight coalesced',
-  },
-  {
-    name: 'crm_accounts',
-    adapter: 'state-provider-crm',
-    consistency: 'OBSERVED (read-only)',
-    reversibility: 'read_only',
-    capabilities: 'max_age_ms: 60000 · payout_hold check',
-  },
+const APPS = [
+  { name: 'Payments', what: 'Sends money to your vendors.', note: 'Duplicate payments are prevented automatically.', status: 'Connected' },
+  { name: 'Finance system (ERP)', what: 'Source of truth for invoices and balances.', note: 'Checked live before every payment.', status: 'Connected' },
+  { name: 'Customer records (CRM)', what: 'Tells us if an account is on hold.', note: 'Checked live before every payment.', status: 'Connected' },
+  { name: 'Slack', what: 'Sends approval requests to your team.', note: 'Coming soon', status: 'Not connected' },
+  { name: 'Email alerts', what: 'Notifies you when something is stopped.', note: 'Coming soon', status: 'Not connected' },
 ];
 
 export function ConnectedAppsPage() {
   return (
     <ConsoleLayout>
       <div className="flex flex-col gap-gutter-lg">
-        <div>
-          <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
-            Connected Apps &amp; Manifests
-          </h1>
-          <p className="font-body text-body-md text-on-surface-variant">
-            Version-pinned tool manifests, verified execution capabilities, and MCP 2026-07-28
-            ingress endpoints.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
-          {CONNECTED_ADAPTERS.map((app) => (
-            <article
-              key={app.name}
-              className="p-gutter-md rounded-md bg-surface-container-lowest border border-outline-variant flex flex-col gap-gutter-sm"
-            >
-              <div className="flex items-center justify-between gap-gutter-xs">
-                <span className="font-mono text-mono-md text-on-surface">{app.name}</span>
-                <span className="inline-block w-2.5 h-2.5 rounded-full bg-success" aria-label="Active" />
+        <PageHeader title="Connected apps" subtitle="The tools Detent watches and checks before any money moves." />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+          {APPS.map((a) => (
+            <Card key={a.name} className="flex flex-col gap-gutter-xs">
+              <div className="flex items-center justify-between gap-gutter-sm">
+                <h2 className="font-title text-title-md text-on-surface">{a.name}</h2>
+                <span
+                  className={`px-2 py-0.5 rounded-full font-label text-label-sm ${
+                    a.status === 'Connected' ? 'bg-success-container text-on-success-container' : 'bg-surface-container text-on-surface-variant'
+                  }`}
+                >
+                  {a.status}
+                </span>
               </div>
-              <p className="font-body text-body-sm text-on-surface-variant">
-                Adapter: <code className="font-mono text-on-surface">{app.adapter}</code>
-              </p>
-              <p className="font-body text-body-sm text-on-surface-variant">
-                Consistency: <span className="font-label text-on-surface">{app.consistency}</span>
-              </p>
-              <p className="font-mono text-mono-sm text-on-surface-variant pt-gutter-xs border-t border-outline-variant">
-                {app.capabilities}
-              </p>
-            </article>
+              <p className="font-body text-body-sm text-on-surface">{a.what}</p>
+              <p className="font-body text-body-sm text-on-surface-variant">{a.note}</p>
+            </Card>
           ))}
         </div>
       </div>

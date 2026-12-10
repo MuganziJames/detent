@@ -1,126 +1,103 @@
 import { useState, type FormEvent } from 'react';
 import { ConsoleLayout } from '../components/ConsoleLayout';
-import { CodeBlock } from '../components/CodeBlock';
+import { Card, PageHeader, primaryBtn } from '../components/ConsoleUI';
 import { updatePolicyParams } from '../lib/api';
-
-const CEL_TEMPLATE = `policy_id: POL-BOUNDED-PAYOUT@v1
-target_tool: payouts.disburse_invoice
-rules:
-  - id: cross_system_and_provenance_check
-    expr: >
-      state.erp_invoices.status == "approved" &&
-      state.erp_invoices.open_dispute == false &&
-      state.crm_accounts.payout_hold == false &&
-      input.recipient_hmac == state.erp_invoices.verified_vendor_hmac &&
-      input.amount_minor <= state.erp_invoices.payable_balance_minor &&
-      (budgets.vendor_30d_reserved_minor + input.amount_minor) <= params.vendor_30d_cap_minor
-    on_fail: DENY
-
-  - id: bounded_autonomy_ceiling
-    expr: input.amount_minor > params.autonomous_ceiling_minor
-    on_match: ESCALATE
-    approvers_ref: params.approvers`;
 
 export function RulesPage() {
   const [mode, setMode] = useState<'enforce' | 'shadow'>('enforce');
-  const [ceilingUsd, setCeilingUsd] = useState('500');
-  const [capUsd, setCapUsd] = useState('50000');
-  const [savedMsg, setSavedMsg] = useState('');
+  const [limit, setLimit] = useState('500');
+  const [cap, setCap] = useState('50000');
+  const [msg, setMsg] = useState('');
 
-  async function handleSave(e: FormEvent) {
+  async function save(e: FormEvent) {
     e.preventDefault();
-    setSavedMsg('');
+    setMsg('');
     try {
       await updatePolicyParams('POL-BOUNDED-PAYOUT@v1', {
         tenant_id: 'default',
         mode,
-        updated_by: 'console-risk-admin',
+        updated_by: 'console-admin',
         params: {
-          autonomous_ceiling_minor: Math.round(Number(ceilingUsd) * 100),
-          vendor_30d_cap_minor: Math.round(Number(capUsd) * 100),
+          autonomous_ceiling_minor: Math.round(Number(limit) * 100),
+          vendor_30d_cap_minor: Math.round(Number(cap) * 100),
           approvers: ['treasury-ops'],
         },
       });
-      setSavedMsg(`Saved to PostgreSQL policy_params (mode=${mode}, ceiling=$${ceilingUsd}, 30d cap=$${capUsd}).`);
-    } catch (err) {
-      setSavedMsg(err instanceof Error ? err.message : 'Could not reach backend on localhost:8080');
+      setMsg('Saved. Your new rules apply to the very next payment.');
+    } catch {
+      setMsg('We could not save your changes. Please try again.');
     }
   }
+
+  const field =
+    'px-gutter-sm py-gutter-sm rounded border border-outline-variant bg-surface font-body text-body-md text-on-surface';
 
   return (
     <ConsoleLayout>
       <div className="flex flex-col gap-gutter-lg">
-        <div>
-          <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
-            Policy Rules &amp; Parameters
-          </h1>
-          <p className="font-body text-body-md text-on-surface-variant">
-            Engineering owns versioned CEL templates in Git; Risk and Finance tune thresholds live
-            without redeploying.
-          </p>
-        </div>
+        <PageHeader title="Safety rules" subtitle="Decide how much freedom your AI assistants have. Changes take effect immediately." />
 
-        <form
-          onSubmit={handleSave}
-          className="p-gutter-md md:p-gutter-lg rounded-md bg-surface-container-lowest border border-outline-variant flex flex-col gap-gutter-md"
-        >
-          <div className="flex items-center justify-between border-b border-outline-variant pb-gutter-sm">
-            <span className="font-mono text-mono-md text-on-surface">POL-BOUNDED-PAYOUT@v1</span>
-            <select
-              value={mode}
-              onChange={(e) => setMode(e.target.value as 'enforce' | 'shadow')}
-              aria-label="Policy enforcement mode"
-              className="px-gutter-sm py-gutter-xs rounded border border-outline-variant bg-surface font-label text-label-md text-on-surface"
-            >
-              <option value="enforce">enforce (fail-closed)</option>
-              <option value="shadow">shadow (observe-only)</option>
-            </select>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+        <form onSubmit={save} className="flex flex-col gap-gutter-md">
+          <Card className="flex flex-col gap-gutter-md">
             <label className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md text-on-surface">
-                Autonomous Ceiling (USD)
+              <span className="font-title text-title-sm text-on-surface">Automatic approval limit</span>
+              <span className="font-body text-body-sm text-on-surface-variant">
+                Payments up to this amount are sent automatically. Anything higher waits for a person.
               </span>
-              <input
-                type="number"
-                min="0"
-                value={ceilingUsd}
-                onChange={(e) => setCeilingUsd(e.target.value)}
-                className="px-gutter-sm py-gutter-sm rounded border border-outline-variant bg-surface font-mono text-mono-md text-on-surface"
-              />
+              <div className="flex items-center gap-gutter-xs">
+                <span className="font-title text-title-md text-on-surface">$</span>
+                <input type="number" min="0" value={limit} onChange={(e) => setLimit(e.target.value)} className={`${field} w-40`} />
+              </div>
             </label>
-            <label className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md text-on-surface">
-                30-Day Vendor Cap (USD)
+            <label className="flex flex-col gap-gutter-xs pt-gutter-md border-t border-outline-variant">
+              <span className="font-title text-title-sm text-on-surface">Monthly limit per vendor</span>
+              <span className="font-body text-body-sm text-on-surface-variant">
+                The most any single vendor can receive in 30 days, no matter how many invoices they send.
               </span>
-              <input
-                type="number"
-                min="0"
-                value={capUsd}
-                onChange={(e) => setCapUsd(e.target.value)}
-                className="px-gutter-sm py-gutter-sm rounded border border-outline-variant bg-surface font-mono text-mono-md text-on-surface"
-              />
+              <div className="flex items-center gap-gutter-xs">
+                <span className="font-title text-title-md text-on-surface">$</span>
+                <input type="number" min="0" value={cap} onChange={(e) => setCap(e.target.value)} className={`${field} w-40`} />
+              </div>
             </label>
-          </div>
+          </Card>
 
-          <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-xs">
-            <button
-              type="submit"
-              className="px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-container font-label text-label-md cursor-pointer"
-            >
-              Deploy Parameter Update
-            </button>
-            {savedMsg && (
-              <span className="font-mono text-mono-sm text-on-surface-variant">{savedMsg}</span>
-            )}
+          <Card className="flex flex-col gap-gutter-sm">
+            <span className="font-title text-title-sm text-on-surface">How strict should we be?</span>
+            {[
+              { id: 'enforce', t: 'Protect me', d: 'Stop or hold payments that break a rule.' },
+              { id: 'shadow', t: 'Watch only', d: 'Let everything through, but tell me what would have been stopped. Good for trying new rules.' },
+            ].map((o) => (
+              <label key={o.id} className="flex items-start gap-gutter-sm cursor-pointer">
+                <input
+                  type="radio"
+                  name="mode"
+                  checked={mode === o.id}
+                  onChange={() => setMode(o.id as 'enforce' | 'shadow')}
+                  className="mt-1"
+                />
+                <span>
+                  <span className="font-label text-label-md text-on-surface block">{o.t}</span>
+                  <span className="font-body text-body-sm text-on-surface-variant">{o.d}</span>
+                </span>
+              </label>
+            ))}
+          </Card>
+
+          <div className="flex flex-wrap items-center gap-gutter-md">
+            <button type="submit" className={primaryBtn}>Save changes</button>
+            {msg && <span className="font-body text-body-sm text-on-surface-variant">{msg}</span>}
           </div>
         </form>
 
-        <CodeBlock
-          className="my-0"
-          tabs={[{ label: 'manifests/payout-control.yaml (Git Template)', lang: 'yaml', code: CEL_TEMPLATE }]}
-        />
+        <Card>
+          <h2 className="font-title text-title-md text-on-surface pb-gutter-sm">Always on</h2>
+          <ul className="font-body text-body-sm text-on-surface-variant flex flex-col gap-gutter-xs list-disc pl-gutter-md">
+            <li>Only invoices approved in your finance system can be paid.</li>
+            <li>Invoices with an open dispute are never paid.</li>
+            <li>Accounts on a payment hold are skipped.</li>
+            <li>The bank details must match the verified vendor on file.</li>
+          </ul>
+        </Card>
       </div>
     </ConsoleLayout>
   );

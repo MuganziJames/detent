@@ -1,104 +1,66 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ConsoleLayout } from '../components/ConsoleLayout';
-import { listExecutions, submitApproval, type ExecutionOutcome } from '../lib/api';
+import { Card, Empty, OfflineNotice, PageHeader, ghostBtn, primaryBtn } from '../components/ConsoleUI';
+import { submitApproval } from '../lib/api';
+import { amountOf, money, plainReason, shortRef } from '../lib/plain';
+import { useExecutions } from '../lib/useExecutions';
 
 export function ApprovalsPage() {
-  const [pending, setPending] = useState<ExecutionOutcome[]>([]);
+  const { items, offline, reload } = useExecutions();
   const [notice, setNotice] = useState('');
+  const pending = items.filter((e) => e.state === 'AWAITING_APPROVAL');
 
-  async function load() {
-    try {
-      const all = await listExecutions();
-      setPending(all.filter((e) => e.state === 'AWAITING_APPROVAL'));
-    } catch {
-      setPending([]);
-    }
-  }
-
-  useEffect(() => {
-    load();
-  }, []);
-
-  async function decide(executionId: string, decision: 'APPROVED' | 'REJECTED') {
+  async function decide(id: string, decision: 'APPROVED' | 'REJECTED') {
     setNotice('');
     try {
-      const res = await submitApproval({
+      await submitApproval({
         approval_id: `appr_${Date.now()}`,
-        execution_id: executionId,
+        execution_id: id,
         session_id: 'console_sess_1',
         approver_id: 'treasury_officer_1',
         decision,
       });
-      setNotice(`${executionId}: ${decision} -> ${res.state} (${res.verdict})`);
-      await load();
+      setNotice(decision === 'APPROVED' ? 'Approved. The payment is being sent after one last safety check.' : 'Declined. No money was sent.');
+      await reload();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Approval request failed');
+      setNotice(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
     }
   }
 
   return (
     <ConsoleLayout>
       <div className="flex flex-col gap-gutter-lg">
-        <div>
-          <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
-            Approvals Queue
-          </h1>
-          <p className="font-body text-body-md text-on-surface-variant">
-            Every approval is single-use, enforces Segregation of Duties, and triggers fresh
-            RE_EVALUATING before execution.
-          </p>
-        </div>
-
+        <PageHeader
+          title="Approvals"
+          subtitle="Bigger payments wait here for a person to say yes or no. Nothing moves until you decide."
+        />
+        {offline && <OfflineNotice />}
         {notice && (
-          <div className="p-gutter-sm rounded bg-surface-container-lowest border border-outline-variant font-mono text-mono-sm text-on-surface">
+          <div className="p-gutter-sm rounded bg-surface-container-lowest border border-outline-variant font-body text-body-sm text-on-surface">
             {notice}
           </div>
         )}
 
         {pending.length === 0 ? (
-          <div className="p-gutter-xl rounded-md bg-surface-container-lowest border border-outline-variant text-center flex flex-col gap-gutter-xs">
-            <p className="font-title text-title-md text-on-surface">No pending escalations</p>
-            <p className="font-body text-body-sm text-on-surface-variant">
-              Trigger a $1,200 Escalation from the Live Console to test single-use approval and
-              post-approval re-evaluation.
-            </p>
-          </div>
+          <Empty title="You are all caught up" text="No payments are waiting for you right now." />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
-            {pending.map((item) => (
-              <article
-                key={item.execution_id}
-                className="p-gutter-md rounded-md bg-surface-container-lowest border border-outline-variant flex flex-col gap-gutter-md"
-              >
-                <div className="flex items-start justify-between gap-gutter-sm">
-                  <div>
-                    <h2 className="font-mono text-mono-md text-on-surface">{item.execution_id}</h2>
-                    <p className="font-body text-body-sm text-on-surface-variant">
-                      {(item.reason_codes || []).join(', ')}
-                    </p>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
-                    AWAITING_APPROVAL
-                  </span>
+            {pending.map((e) => (
+              <Card key={e.execution_id} className="flex flex-col gap-gutter-md">
+                <div>
+                  <p className="font-headline text-headline-md text-on-surface">{money(amountOf(e)) || 'Payment'}</p>
+                  <p className="font-title text-title-sm text-on-surface-variant">Request {shortRef(e.execution_id)}</p>
                 </div>
-
-                <div className="flex items-center gap-gutter-sm pt-gutter-sm border-t border-outline-variant">
-                  <button
-                    type="button"
-                    onClick={() => decide(item.execution_id, 'APPROVED')}
-                    className="px-gutter-md py-gutter-xs rounded bg-primary text-on-primary hover:bg-primary-container font-label text-label-md cursor-pointer"
-                  >
+                <p className="font-body text-body-sm text-on-surface">{plainReason(e.reason_codes)}</p>
+                <div className="flex gap-gutter-sm pt-gutter-sm border-t border-outline-variant">
+                  <button type="button" className={primaryBtn} onClick={() => decide(e.execution_id, 'APPROVED')}>
                     Approve Payout
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => decide(item.execution_id, 'REJECTED')}
-                    className="px-gutter-md py-gutter-xs rounded bg-surface text-on-surface border border-outline-variant hover:bg-surface-container-low font-label text-label-md cursor-pointer"
-                  >
-                    Deny
+                  <button type="button" className={ghostBtn} onClick={() => decide(e.execution_id, 'REJECTED')}>
+                    Decline
                   </button>
                 </div>
-              </article>
+              </Card>
             ))}
           </div>
         )}

@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+﻿import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { HomePage } from './pages/HomePage';
 import { PlatformPage } from './pages/PlatformPage';
@@ -13,6 +13,9 @@ import { AboutPage } from './pages/AboutPage';
 import { LoginPage } from './pages/LoginPage';
 import { AuthPlaceholderPage } from './pages/AuthPlaceholderPage';
 import { ConsolePage } from './pages/ConsolePage';
+import { ActivityPage } from './pages/ActivityPage';
+import { ReportsPage } from './pages/ReportsPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { RulesPage } from './pages/RulesPage';
 import { ApprovalsPage } from './pages/ApprovalsPage';
 import { ConnectedAppsPage } from './pages/ConnectedAppsPage';
@@ -38,6 +41,9 @@ export function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<AuthPlaceholderPage mode="signup" />} />
           <Route path="/console" element={<ConsolePage />} />
+          <Route path="/console/activity" element={<ActivityPage />} />
+          <Route path="/console/reports" element={<ReportsPage />} />
+          <Route path="/console/settings" element={<SettingsPage />} />
           <Route path="/console/rules" element={<RulesPage />} />
           <Route path="/console/approvals" element={<ApprovalsPage />} />
           <Route path="/console/apps" element={<ConnectedAppsPage />} />
@@ -49,3 +55,4 @@ export function App() {
 }
 
 export default App;
+

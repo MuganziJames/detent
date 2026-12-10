@@ -1,0 +1,111 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, NavLink } from 'react-router-dom';
+import { Activity, CheckSquare, Plug, ShieldCheck } from 'lucide-react';
+import { DetentLogo } from './DetentLogo';
+import { checkBackendHealth } from '../lib/api';
+
+const CONSOLE_NAV = [
+  { to: '/console', label: 'Live Console', icon: Activity, end: true },
+  { to: '/console/rules', label: 'Rules', icon: ShieldCheck, end: false },
+  { to: '/console/approvals', label: 'Approvals', icon: CheckSquare, end: false },
+  { to: '/console/apps', label: 'Connected Apps', icon: Plug, end: false },
+];
+
+export function ConsoleLayout({ children }: { children: ReactNode }) {
+  const [online, setOnline] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    checkBackendHealth().then(setOnline);
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-surface text-on-surface flex flex-col md:flex-row">
+      {/* Desktop 240px Left Navigation Rail */}
+      <aside className="hidden md:flex w-60 shrink-0 flex-col justify-between bg-surface-container-lowest border-r border-outline-variant p-gutter-md sticky top-0 h-screen">
+        <div className="flex flex-col gap-gutter-lg">
+          <Link to="/" className="flex items-center gap-gutter-sm px-gutter-sm py-1">
+            <DetentLogo className="w-7 h-7" />
+            <span className="font-headline text-title-md text-on-surface">Detent</span>
+          </Link>
+
+          <nav aria-label="Console navigation" className="flex flex-col gap-1">
+            {CONSOLE_NAV.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    `flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded font-label text-label-md transition-colors duration-state-change ${
+                      isActive
+                        ? 'bg-primary text-on-primary'
+                        : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low'
+                    }`
+                  }
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="p-gutter-sm rounded bg-surface border border-outline-variant flex items-center justify-between">
+          <span className="font-mono text-mono-sm text-on-surface-variant">Gateway</span>
+          <span className="inline-flex items-center gap-1.5 font-label text-label-sm text-on-surface">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                online === true ? 'bg-success' : online === false ? 'bg-warning' : 'bg-outline'
+              }`}
+            />
+            {online === true ? 'Live' : online === false ? 'Local Demo' : 'Checking'}
+          </span>
+        </div>
+      </aside>
+
+      {/* Mobile Top Header */}
+      <header className="md:hidden sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant px-gutter-md py-gutter-sm flex items-center justify-between">
+        <Link to="/" className="flex items-center gap-gutter-sm">
+          <DetentLogo className="w-7 h-7" />
+          <span className="font-headline text-title-md text-on-surface">Detent Console</span>
+        </Link>
+        <span className="inline-flex items-center gap-1.5 font-label text-label-sm text-on-surface-variant">
+          <span className={`w-2 h-2 rounded-full ${online ? 'bg-success' : 'bg-warning'}`} />
+          {online ? 'Live' : 'Demo'}
+        </span>
+      </header>
+
+      {/* Fluid Main Workspace */}
+      <main className="flex-1 min-w-0 p-gutter-md md:p-gutter-lg pb-24 md:pb-gutter-lg">
+        <div className="max-w-6xl mx-auto">{children}</div>
+      </main>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile console navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-container-lowest border-t border-outline-variant grid grid-cols-4"
+      >
+        {CONSOLE_NAV.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center py-gutter-sm gap-0.5 font-label text-label-sm ${
+                  isActive ? 'text-primary' : 'text-on-surface-variant'
+                }`
+              }
+            >
+              <Icon className="w-4 h-4" />
+              <span>{item.label.split(' ')[0]}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

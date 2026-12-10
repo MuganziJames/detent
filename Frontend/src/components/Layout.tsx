@@ -10,6 +10,7 @@ interface LayoutProps {
 export function Layout({ children }: LayoutProps) {
   const { pathname, hash } = useLocation();
   const isDocs = pathname.startsWith('/docs');
+  const isConsole = pathname.startsWith('/console');
 
   useEffect(() => {
     if (hash) {
@@ -24,9 +25,9 @@ export function Layout({ children }: LayoutProps) {
 
   return (
     <div className="min-h-screen flex flex-col bg-surface text-on-surface">
-      <Navbar />
+      {!isConsole && <Navbar />}
       <main className="flex-1">{children}</main>
-      {!isDocs && <Footer />}
+      {!isDocs && !isConsole && <Footer />}
     </div>
   );
 }

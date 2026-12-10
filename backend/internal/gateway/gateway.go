@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"time"
 
 	"github.com/detent-dev/detent/internal/approvals"
 	"github.com/detent-dev/detent/internal/execution/coordinator"
@@ -21,13 +23,33 @@ func NewHandler(orch *coordinator.Orchestrator) http.Handler {
 	s := &Server{orch: orch}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /v1/executions", s.handleListExecutions)
 	mux.HandleFunc("POST /v1/execute", s.handleExecute)
 	mux.HandleFunc("GET /v1/executions/{id}", s.handleGetExecution)
 	mux.HandleFunc("POST /v1/approvals", s.handleApproval)
 	mux.HandleFunc("PUT /v1/policies/{policy_id}/params", s.handleUpdatePolicyParams)
 	mux.HandleFunc("GET /v1/receipts/{execution_id}", s.handleGetReceipts)
 	mux.HandleFunc("POST /mcp", s.handleMCP)
-	return mux
+	return withCORS(mux)
+}
+
+func withCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleListExecutions(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"executions": s.orch.ListExecutions(50),
+	})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
@@ -50,6 +72,16 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 	}
 	if cmd.IdempotencyKey == "" {
 		cmd.IdempotencyKey = r.Header.Get("Idempotency-Key")
+	}
+	if authSecret := os.Getenv("DETENT_AUTH_SECRET"); authSecret != "" {
+		verified, err := identity.VerifyWorkloadToken(r.Header.Get("Authorization"), []byte(authSecret), time.Now().UTC())
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+			return
+		}
+		cmd.Caller.TenantID = verified.TenantID
+		cmd.Caller.AgentID = verified.AgentID
+		cmd.Caller.PrincipalID = verified.PrincipalID
 	}
 
 	out, err := s.orch.Execute(r.Context(), cmd)

@@ -12,6 +12,10 @@ import { CareersPage } from './pages/CareersPage';
 import { AboutPage } from './pages/AboutPage';
 import { LoginPage } from './pages/LoginPage';
 import { AuthPlaceholderPage } from './pages/AuthPlaceholderPage';
+import { ConsolePage } from './pages/ConsolePage';
+import { RulesPage } from './pages/RulesPage';
+import { ApprovalsPage } from './pages/ApprovalsPage';
+import { ConnectedAppsPage } from './pages/ConnectedAppsPage';
 
 export function App() {
   return (
@@ -33,6 +37,10 @@ export function App() {
           <Route path="/about" element={<AboutPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<AuthPlaceholderPage mode="signup" />} />
+          <Route path="/console" element={<ConsolePage />} />
+          <Route path="/console/rules" element={<RulesPage />} />
+          <Route path="/console/approvals" element={<ApprovalsPage />} />
+          <Route path="/console/apps" element={<ConnectedAppsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>

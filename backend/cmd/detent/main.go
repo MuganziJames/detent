@@ -21,9 +21,11 @@ import (
 	"github.com/detent-dev/detent/internal/connectors/reference"
 	"github.com/detent-dev/detent/internal/db"
 	"github.com/detent-dev/detent/internal/execution/coordinator"
+	"github.com/detent-dev/detent/internal/execution/outbox"
 	"github.com/detent-dev/detent/internal/gateway"
 	"github.com/detent-dev/detent/internal/policy"
 	"github.com/detent-dev/detent/internal/proofs"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -62,10 +64,12 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	var pool *pgxpool.Pool
 	var paramStore policy.ParamStore = policy.NewMemoryParamStore()
 	if databaseURL := os.Getenv("DATABASE_URL"); databaseURL != "" {
 		dbCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		pool, err := db.Connect(dbCtx, databaseURL)
+		var err error
+		pool, err = db.Connect(dbCtx, databaseURL)
 		cancel()
 		if err != nil {
 			log.Fatalf("connect postgres: %v", err)
@@ -89,6 +93,12 @@ func main() {
 	orch, err := coordinator.NewOrchestrator(manifest, pol, paramStore, adapter, hmacSecret)
 	if err != nil {
 		log.Fatalf("init orchestrator: %v", err)
+	}
+	if pool != nil {
+		orch.AttachPostgres(pool)
+		worker := outbox.NewWorker(orch.OutboxStore(), "detent-worker-1", 30*time.Second, 250*time.Millisecond, orch.HandleOutboxJob)
+		go worker.Start(ctx)
+		log.Printf("started background outbox worker (FOR UPDATE SKIP LOCKED)")
 	}
 	if gateID := os.Getenv("DETENT_GATE_SIGNER_ID"); gateID != "" {
 		orch.GateSignerID = gateID

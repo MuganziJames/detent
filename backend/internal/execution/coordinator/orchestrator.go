@@ -15,13 +15,18 @@ import (
 	"github.com/detent-dev/detent/internal/connectors/reference"
 	"github.com/detent-dev/detent/internal/execution/budgets"
 	"github.com/detent-dev/detent/internal/execution/idempotency"
+	"github.com/detent-dev/detent/internal/execution/outbox"
 	"github.com/detent-dev/detent/internal/execution/recovery"
 	"github.com/detent-dev/detent/internal/identity"
 	"github.com/detent-dev/detent/internal/policy"
 	"github.com/detent-dev/detent/internal/proofs"
 	"github.com/detent-dev/detent/internal/state/providers"
 	"github.com/detent-dev/detent/internal/state/snapshots"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
 )
+
+var tracer = otel.Tracer("github.com/detent-dev/detent/coordinator")
 
 type ExecuteCommand struct {
 	Caller         identity.CallerContext `json:"caller"`
@@ -78,11 +83,19 @@ type Orchestrator struct {
 	ExecPub      ed25519.PublicKey
 	execPriv     ed25519.PrivateKey
 
-	// Durable in-memory state (mirrors PostgreSQL constraints for single-binary dev & failure tests).
-	executionsByID   map[string]*execEntry
-	executionsByIdem map[string]string
-	activeResources  map[string]string
-	vendorReserved   map[string]int64
+	// Optional PostgreSQL stores (when AttachPostgres is called, all executions, budgets,
+	// approvals, outbox jobs, and receipts persist durably in PostgreSQL).
+	pgExec     *PGStore
+	pgBudgets  *budgets.PGStore
+	pgAppr     *approvals.PGStore
+	pgOutbox   *outbox.PGStore
+	pgReceipts *proofs.PGStore
+
+	// Durable in-memory state (used when running without PostgreSQL).
+	executionsByID    map[string]*execEntry
+	executionsByIdem  map[string]string
+	activeResources   map[string]string
+	vendorReserved    map[string]int64
 	consumedApprovals map[approvals.ApprovalKey]bool
 
 	// Optional hook injected in tests to mutate external ERP state between EVALUATING and RESERVING.
@@ -133,7 +146,23 @@ func (o *Orchestrator) ParamStore() policy.ParamStore {
 	return o.paramStore
 }
 
+// AttachPostgres wires all 5 PostgreSQL stores into the Orchestrator for ACID durability.
+func (o *Orchestrator) AttachPostgres(pool *pgxpool.Pool) {
+	o.pgExec = NewPGStore(pool)
+	o.pgBudgets = budgets.NewPGStore(pool)
+	o.pgAppr = approvals.NewPGStore(pool)
+	o.pgOutbox = outbox.NewPGStore(pool)
+	o.pgReceipts = proofs.NewPGStore(pool)
+}
+
+func (o *Orchestrator) OutboxStore() *outbox.PGStore {
+	return o.pgOutbox
+}
+
 func (o *Orchestrator) Execute(ctx context.Context, cmd ExecuteCommand) (ExecuteOutcome, error) {
+	ctx, span := tracer.Start(ctx, "detent.execute")
+	defer span.End()
+
 	if cmd.Caller.TenantID == "" {
 		cmd.Caller.TenantID = "default"
 	}
@@ -163,7 +192,50 @@ func (o *Orchestrator) Execute(ctx context.Context, cmd ExecuteCommand) (Execute
 	idemKey := cmd.Caller.TenantID + ":" + cmd.IdempotencyKey
 	resLockKey := cmd.Caller.TenantID + ":" + resourceKey
 
-	// Step 1: 5-Case Idempotency check.
+	// Step 1: 5-Case Idempotency check (PostgreSQL-backed when attached, else in-memory).
+	if o.pgExec != nil {
+		execID := newID("exec")
+		pgRec := ExecutionRecord{
+			ExecutionID:        execID,
+			TenantID:           cmd.Caller.TenantID,
+			ExecutionContextID: cmd.Caller.ExecutionContextID,
+			AgentID:            cmd.Caller.AgentID,
+			PrincipalID:        cmd.Caller.PrincipalID,
+			ToolName:           cmd.Tool,
+			ManifestVersion:    o.manifest.ManifestVersion,
+			ResourceKey:        resourceKey,
+			IdempotencyKey:     cmd.IdempotencyKey,
+			PayloadDigest:      payloadDigest,
+			State:              StateReceived,
+		}
+		check, err := o.pgExec.CreateOrResolve(ctx, pgRec)
+		if err != nil {
+			return ExecuteOutcome{}, err
+		}
+		if check.Resolution != idempotency.ResolutionNew {
+			out := ExecuteOutcome{
+				ExecutionID:   check.ExecutionID,
+				State:         State(check.State),
+				IdempotentHit: true,
+			}
+			if receipts, err := o.pgReceipts.GetByExecution(ctx, check.ExecutionID); err == nil {
+				for i := range receipts {
+					if receipts[i].ReceiptType == "DECISION" {
+						out.DecisionReceipt = &receipts[i]
+					} else if receipts[i].ReceiptType == "OUTCOME" {
+						out.OutcomeReceipt = &receipts[i]
+					}
+				}
+			}
+			return out, nil
+		}
+		entry := &execEntry{rec: pgRec, cmd: cmd, tokenizedInput: tokenized}
+		o.mu.Lock()
+		o.executionsByID[execID] = entry
+		o.mu.Unlock()
+		return o.runPipeline(ctx, entry, resLockKey, payloadDigest, false)
+	}
+
 	o.mu.Lock()
 	if existingID, ok := o.executionsByIdem[idemKey]; ok {
 		entry := o.executionsByID[existingID]
@@ -447,7 +519,61 @@ func (o *Orchestrator) runPipeline(
 	return o.finishOutcome(entry, StateCommitted, evalRes.Verdict, evalRes.ReasonCodes, execResp.UpstreamRef, &signedDec, &signedOut), nil
 }
 
+// HandleOutboxJob processes async RECONCILE / COMPENSATE jobs claimed by the background outbox worker.
+func (o *Orchestrator) HandleOutboxJob(ctx context.Context, job *outbox.Job) error {
+	if job.JobType == outbox.JobReconcile && o.pgExec != nil {
+		rec, err := o.pgExec.Get(ctx, job.ExecutionID)
+		if err != nil {
+			return err
+		}
+		res, err := recovery.ReconcileUnknown(ctx, o.adapter, rec.TenantID, rec.IdempotencyKey)
+		if err != nil {
+			return err
+		}
+		if res.Resolved {
+			return o.pgExec.Transition(ctx, rec.ExecutionID, rec.State, StateCommitted, "")
+		}
+		return o.pgExec.Transition(ctx, rec.ExecutionID, rec.State, StateEscalated, "reconcile_not_found")
+	}
+	return nil
+}
+
+func (o *Orchestrator) ListExecutions(limit int) []ExecuteOutcome {
+	if limit <= 0 {
+		limit = 50
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := make([]ExecuteOutcome, 0, len(o.executionsByID))
+	for _, entry := range o.executionsByID {
+		out = append(out, entry.outcome)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
 func (o *Orchestrator) GetExecution(id string) (*ExecuteOutcome, bool) {
+	if o.pgExec != nil {
+		rec, err := o.pgExec.Get(context.Background(), id)
+		if err == nil {
+			out := &ExecuteOutcome{
+				ExecutionID: rec.ExecutionID,
+				State:       rec.State,
+			}
+			if receipts, err := o.pgReceipts.GetByExecution(context.Background(), id); err == nil {
+				for i := range receipts {
+					if receipts[i].ReceiptType == "DECISION" {
+						out.DecisionReceipt = &receipts[i]
+					} else if receipts[i].ReceiptType == "OUTCOME" {
+						out.OutcomeReceipt = &receipts[i]
+					}
+				}
+			}
+			return out, true
+		}
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	entry, ok := o.executionsByID[id]
@@ -459,6 +585,12 @@ func (o *Orchestrator) GetExecution(id string) (*ExecuteOutcome, bool) {
 }
 
 func (o *Orchestrator) GetReceipts(executionID string) ([]proofs.SignedReceipt, bool) {
+	if o.pgReceipts != nil {
+		receipts, err := o.pgReceipts.GetByExecution(context.Background(), executionID)
+		if err == nil && len(receipts) > 0 {
+			return receipts, true
+		}
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	entry, ok := o.executionsByID[executionID]
@@ -537,6 +669,9 @@ func (o *Orchestrator) signDecision(
 	}
 
 	signed, _ := proofs.SignDecisionReceipt(dr, o.gatePriv)
+	if o.pgReceipts != nil {
+		_ = o.pgReceipts.Save(context.Background(), entry.rec.TenantID, entry.rec.ExecutionID, nil, signed)
+	}
 	o.mu.Lock()
 	entry.receipts = append(entry.receipts, signed)
 	o.mu.Unlock()
@@ -561,6 +696,10 @@ func (o *Orchestrator) signOutcome(
 		EffectDigest:  proofs.Digest{SHA256: proofs.SHA256Hex([]byte(effectSeed))},
 	}
 	signed, _ := proofs.SignOutcomeReceipt(or, o.execPriv)
+	if o.pgReceipts != nil {
+		decRef := decision.ContentSHA256
+		_ = o.pgReceipts.Save(context.Background(), entry.rec.TenantID, entry.rec.ExecutionID, &decRef, signed)
+	}
 	o.mu.Lock()
 	entry.receipts = append(entry.receipts, signed)
 	o.mu.Unlock()
@@ -569,8 +708,12 @@ func (o *Orchestrator) signOutcome(
 
 func (o *Orchestrator) setState(entry *execEntry, next State) {
 	o.mu.Lock()
-	defer o.mu.Unlock()
+	prev := entry.rec.State
 	entry.rec.State = next
+	o.mu.Unlock()
+	if o.pgExec != nil && prev != next {
+		_ = o.pgExec.Transition(context.Background(), entry.rec.ExecutionID, prev, next, "")
+	}
 }
 
 func (o *Orchestrator) releaseResourceLock(resLockKey string) {

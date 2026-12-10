@@ -17,6 +17,7 @@ import (
 	"github.com/detent-dev/detent/internal/execution/coordinator"
 	"github.com/detent-dev/detent/internal/execution/idempotency"
 	"github.com/detent-dev/detent/internal/execution/outbox"
+	"github.com/detent-dev/detent/internal/identity"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -255,5 +256,57 @@ func TestPGSingleUseApprovalAndOutboxCrashRecovery(t *testing.T) {
 	claimed2, err := outboxStore.ClaimNext(ctx, "worker-2", time.Second)
 	if err != nil || claimed2 == nil || claimed2.JobID != "job_1" || claimed2.Attempts != 2 {
 		t.Fatalf("worker-2 crash recovery failed: job=%+v err=%v", claimed2, err)
+	}
+}
+
+func TestPGOrchestratorDurabilityAcrossRestart(t *testing.T) {
+	pool := openTestDB(t)
+	ctx := context.Background()
+
+	// Instance 1 executes a payout and persists execution + paired receipts to PostgreSQL.
+	orch1, _ := newTestOrchestrator(t)
+	orch1.AttachPostgres(pool)
+
+	out1, err := orch1.Execute(ctx, coordinator.ExecuteCommand{
+		Caller:         identity.CallerContext{TenantID: "ten_1", AgentID: "ap_agent", PrincipalID: "req_1"},
+		Tool:           "payouts.disburse_invoice",
+		IdempotencyKey: "idem_durable_restart_1",
+		Input: map[string]any{
+			"invoice_id":   "inv_1001",
+			"recipient":    "vendor_acme_01",
+			"amount_minor": int64(40000),
+		},
+	})
+	if err != nil || out1.State != coordinator.StateCommitted {
+		t.Fatalf("orch1 execute failed: out=%+v err=%v", out1, err)
+	}
+
+	// Simulate full server restart: brand new Orchestrator instance backed by the same PostgreSQL pool.
+	orch2, _ := newTestOrchestrator(t)
+	orch2.AttachPostgres(pool)
+
+	// Querying execution & receipts on orch2 must return the persisted COMMITTED record + 2 receipts!
+	gotExec, ok := orch2.GetExecution(out1.ExecutionID)
+	if !ok || gotExec.State != coordinator.StateCommitted {
+		t.Fatalf("expected persisted COMMITTED execution after restart, got ok=%v exec=%+v", ok, gotExec)
+	}
+	gotReceipts, ok := orch2.GetReceipts(out1.ExecutionID)
+	if !ok || len(gotReceipts) != 2 {
+		t.Fatalf("expected 2 persisted receipts after restart, got ok=%v count=%d", ok, len(gotReceipts))
+	}
+
+	// Re-sending the same idempotency key to orch2 must return an idempotent hit without re-executing!
+	replay, err := orch2.Execute(ctx, coordinator.ExecuteCommand{
+		Caller:         identity.CallerContext{TenantID: "ten_1", AgentID: "ap_agent", PrincipalID: "req_1"},
+		Tool:           "payouts.disburse_invoice",
+		IdempotencyKey: "idem_durable_restart_1",
+		Input: map[string]any{
+			"invoice_id":   "inv_1001",
+			"recipient":    "vendor_acme_01",
+			"amount_minor": int64(40000),
+		},
+	})
+	if err != nil || !replay.IdempotentHit || replay.ExecutionID != out1.ExecutionID {
+		t.Fatalf("expected durable idempotent hit across restart, got replay=%+v err=%v", replay, err)
 	}
 }

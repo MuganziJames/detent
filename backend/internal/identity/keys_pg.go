@@ -18,12 +18,14 @@ import (
 var ErrInvalidAPIKey = errors.New("invalid or revoked api key")
 
 type APIKey struct {
-	KeyID     string    `json:"key_id"`
-	TenantID  string    `json:"tenant_id"`
-	Name      string    `json:"name"`
-	Prefix    string    `json:"prefix"`
-	Role      string    `json:"role"`
-	CreatedAt time.Time `json:"created_at"`
+	AgentID      string    `json:"agent_id"`
+	AllowedTools []string  `json:"allowed_tools"`
+	KeyID        string    `json:"key_id"`
+	TenantID     string    `json:"tenant_id"`
+	Name         string    `json:"name"`
+	Prefix       string    `json:"prefix"`
+	Role         string    `json:"role"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type CreatedAPIKey struct {
@@ -50,8 +52,17 @@ func hashKey(raw string) string {
 }
 
 func (s *KeyStore) Create(ctx context.Context, tenantID, name, role string) (CreatedAPIKey, error) {
+	return s.CreateScoped(ctx, tenantID, name, role, "", nil)
+}
+
+func (s *KeyStore) CreateScoped(ctx context.Context, tenantID, name, role, agentID string, allowedTools []string) (CreatedAPIKey, error) {
 	if tenantID == "" {
 		tenantID = "default"
+	}
+	if allowedTools != nil {
+		copied := make([]string, len(allowedTools))
+		copy(copied, allowedTools)
+		allowedTools = copied
 	}
 	if name == "" {
 		return CreatedAPIKey{}, errors.New("name is required")
@@ -72,6 +83,7 @@ func (s *KeyStore) Create(ctx context.Context, tenantID, name, role string) (Cre
 	now := time.Now().UTC()
 
 	rec := APIKey{
+		AgentID: agentID, AllowedTools: allowedTools,
 		KeyID:     keyID,
 		TenantID:  tenantID,
 		Name:      name,
@@ -82,9 +94,9 @@ func (s *KeyStore) Create(ctx context.Context, tenantID, name, role string) (Cre
 
 	if s.pool != nil {
 		_, err := s.pool.Exec(ctx, `
-			INSERT INTO api_keys (key_id, tenant_id, name, prefix, key_hash, role)
-			VALUES ($1, $2, $3, $4, $5, $6)
-		`, rec.KeyID, rec.TenantID, rec.Name, rec.Prefix, kh, rec.Role)
+			INSERT INTO api_keys (key_id, tenant_id, name, prefix, key_hash, role, agent_id, allowed_tools)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		`, rec.KeyID, rec.TenantID, rec.Name, rec.Prefix, kh, rec.Role, rec.AgentID, rec.AllowedTools)
 		if err != nil {
 			return CreatedAPIKey{}, fmt.Errorf("insert api key: %w", err)
 		}
@@ -103,7 +115,7 @@ func (s *KeyStore) List(ctx context.Context, tenantID string) ([]APIKey, error) 
 	}
 	if s.pool != nil {
 		rows, err := s.pool.Query(ctx, `
-			SELECT key_id, tenant_id, name, prefix, role, created_at
+			SELECT key_id, tenant_id, name, prefix, role, created_at, agent_id, allowed_tools
 			FROM api_keys
 			WHERE tenant_id = $1 AND revoked_at IS NULL
 			ORDER BY created_at DESC
@@ -116,7 +128,7 @@ func (s *KeyStore) List(ctx context.Context, tenantID string) ([]APIKey, error) 
 		out := []APIKey{}
 		for rows.Next() {
 			var k APIKey
-			if err := rows.Scan(&k.KeyID, &k.TenantID, &k.Name, &k.Prefix, &k.Role, &k.CreatedAt); err != nil {
+			if err := rows.Scan(&k.KeyID, &k.TenantID, &k.Name, &k.Prefix, &k.Role, &k.CreatedAt, &k.AgentID, &k.AllowedTools); err != nil {
 				return nil, err
 			}
 			out = append(out, k)
@@ -145,10 +157,10 @@ func (s *KeyStore) LookupBearer(ctx context.Context, authHeader string) (APIKey,
 	if s.pool != nil {
 		var k APIKey
 		err := s.pool.QueryRow(ctx, `
-			SELECT key_id, tenant_id, name, prefix, role, created_at
+			SELECT key_id, tenant_id, name, prefix, role, created_at, agent_id, allowed_tools
 			FROM api_keys
 			WHERE key_hash = $1 AND revoked_at IS NULL
-		`, kh).Scan(&k.KeyID, &k.TenantID, &k.Name, &k.Prefix, &k.Role, &k.CreatedAt)
+		`, kh).Scan(&k.KeyID, &k.TenantID, &k.Name, &k.Prefix, &k.Role, &k.CreatedAt, &k.AgentID, &k.AllowedTools)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return APIKey{}, ErrInvalidAPIKey
 		}

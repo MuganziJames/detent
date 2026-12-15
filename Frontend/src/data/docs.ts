@@ -131,7 +131,7 @@ export const DOC_PAGES: DocPage[] = [
         type: 'callout',
         tone: 'note',
         title: 'Runs on your infrastructure',
-        text: 'Detent is a single Go binary backed by your own PostgreSQL. Raw transaction payloads never leave your network.',
+        text: 'Detent is a single Go binary backed by your own PostgreSQL. Outbound requests go to the upstream URLs configured by the operator.',
       },
     ],
   },
@@ -143,7 +143,7 @@ export const DOC_PAGES: DocPage[] = [
     blocks: [
       {
         type: 'p',
-        text: 'Every request becomes a durable execution row in PostgreSQL. The coordinator moves it through a strictly monotonic state machine. Terminal states can never be reopened, which makes duplicate or out-of-order events safe.',
+        text: 'With DATABASE_URL configured, executions are persisted in PostgreSQL. The coordinator restricts state transitions. A committed compensatable execution can explicitly enter COMPENSATING.',
       },
       { type: 'h2', id: 'states', text: 'Execution states' },
       {
@@ -163,7 +163,7 @@ COMMITTED -> COMPENSATING -> COMPENSATED | ESCALATED`,
       { type: 'h2', id: 'gate-executor', text: 'Gate and Executor' },
       {
         type: 'p',
-        text: 'Detent signs two kinds of receipts with two different Ed25519 keys. The Gate signs the Decision Receipt after pre-commit reservations succeed. The Executor signs the Outcome Receipt after the upstream call. In production you can run them as separate processes with isolated KMS roles.',
+        text: 'Detent signs two kinds of receipts with two different Ed25519 keys. The Gate signs the Decision Receipt after pre-commit reservations succeed. The Executor signs the Outcome Receipt after the upstream call. The current server runs both signing roles in one process with separate keys.',
       },
       { type: 'h2', id: 'approval', text: 'Approvals always re-evaluate' },
       {
@@ -189,7 +189,7 @@ COMMITTED -> COMPENSATING -> COMPENSATED | ESCALATED`,
     blocks: [
       {
         type: 'p',
-        text: 'You need Go and PostgreSQL. There is no Docker requirement. A hosted PostgreSQL such as Neon works too.',
+        text: 'Use the Go version in backend/go.mod. PostgreSQL enables durable stores. Leave DATABASE_URL unset for an in-memory reference demo.',
       },
       { type: 'h2', id: 'configure', text: '1. Configure' },
       {
@@ -201,7 +201,7 @@ COMMITTED -> COMPENSATING -> COMPENSATED | ESCALATED`,
             code: `cd backend
 cp .env.example .env
 go run ./cmd/detent keygen
-# paste the two printed key lines into .env
+# paste all three printed key lines into .env
 # set DATABASE_URL=postgresql://user:pass@localhost:5432/detent`,
           },
         ],
@@ -307,7 +307,7 @@ go run ./cmd/detent keygen
     blocks: [
       {
         type: 'p',
-        text: 'A manifest is a YAML file that pins a tool to its adapter, resource key, reversibility class, upstream capabilities, and required state sources. Detent contains no hardcoded vendors. Everything vendor specific lives in manifests and adapters.',
+        text: 'A manifest is a YAML file that pins a tool to its adapter, resource key, reversibility class, upstream capabilities, and required state sources. The current coordinator fetches erp_invoices and crm_accounts, with acct_acme_01 as the account resource. Custom source layouts require coordinator changes.',
       },
       {
         type: 'code',
@@ -326,7 +326,7 @@ go run ./cmd/detent keygen
       { type: 'h2', id: 'capabilities', text: 'Execution capabilities' },
       {
         type: 'p',
-        text: 'The `execution_capabilities` block states what the upstream really supports. If a policy requires a guarantee the adapter does not offer, Detent returns `REFUSE` instead of silently downgrading. Automatic retries after `UNKNOWN_OUTCOME` are only allowed when the upstream declares durable idempotency and reconciliation.',
+        text: 'The execution_capabilities block declares the integration contract. Validate it against the upstream implementation. The coordinator requires a locking interface when pre_commit_reservation is configured, and unknown outcomes use reconciliation when the adapter declares support.',
       },
     ],
   },
@@ -357,7 +357,7 @@ go run ./cmd/detent keygen
       { type: 'h2', id: 'budgets', text: 'Budget reservations' },
       {
         type: 'p',
-        text: 'Velocity caps are rolling counters in `budget_buckets`. Reservation is one conditional `UPDATE ... WHERE reserved_minor + amount <= limit_minor`, so ten concurrent agents cannot jointly exceed a vendor cap. A reservation is released only on deterministic rejection or compensation, never on a timeout.',
+        text: 'The current PostgreSQL budget uses a UTC calendar-month window and a tenant-level vendor_30d bucket. Reservation is one conditional `UPDATE ... WHERE reserved_minor + amount <= limit_minor`, so ten concurrent agents cannot jointly exceed a vendor cap. A reservation is released only on deterministic rejection or compensation, never on a timeout.',
       },
       { type: 'h2', id: 'refuse', text: 'Fail closed' },
       {
@@ -367,8 +367,8 @@ go run ./cmd/detent keygen
       {
         type: 'callout',
         tone: 'warning',
-        title: 'No silent downgrade',
-        text: 'If a policy needs FENCED on a source whose adapter only offers OBSERVED or SERIALIZED, the execution is refused.',
+        title: 'Pre-commit requirement',
+        text: 'A configured pre_commit_reservation requires an adapter implementing PreCommitLocker. Missing support or a rejected lock refuses execution. The coordinator currently uses fixed ERP and CRM source requirements.',
       },
     ],
   },
@@ -393,7 +393,7 @@ go run ./cmd/detent keygen
         rows: [
           ['input.*', 'The tokenized tool arguments. Sensitive identifiers such as `recipient` become `recipient_hmac`. Amounts are integer minor units.'],
           ['state.<source>.*', 'Fields from each fresh state snapshot, for example `state.erp_invoices.status`.'],
-          ['budgets.*', 'Current rolling budget counters, read from PostgreSQL.'],
+          ['budgets.*', 'Current tenant-level UTC calendar-month budget counters in PostgreSQL.'],
           ['params.*', 'Runtime parameters set through the API or the Console.'],
         ],
       },
@@ -445,6 +445,7 @@ go run ./cmd/detent keygen
           'An approval is keyed by approval id, action digest, and session. It is consumed once, so replaying it fails with `409`.',
           'Segregation of duties: the requester cannot approve their own request.',
           'After approval the execution re-evaluates against fresh state before anything executes.',
+          'Pending responses include expires_at and the tokenized input. Approval and rejection accept an optional reason, persisted as approval_reason.',
         ],
       },
       { type: 'h2', id: 'timeouts', text: 'Timeouts and UNKNOWN_OUTCOME' },
@@ -538,14 +539,14 @@ go run ./cmd/detent keygen
         type: 'table',
         head: ['Layer', 'Checks'],
         rows: [
-          ['Layer 1: cryptographic', 'Ed25519 signatures under separate Gate and Executor keys, canonical bytes, SHA-256 content hash, and the decisionRef link.'],
-          ['Layer 2: evidence', 'The state snapshot digest and policy digest match the receipt, freshness and skew hold, and the exact CEL policy replayed on the tokenized inputs gives the same verdict.'],
+          ['Pair verification in Go', 'Ed25519 signatures under separate Gate and Executor keys, canonical bytes, SHA-256 content hash, and the decisionRef link.'],
+          ['Evidence replay in Go', 'The state snapshot digest and policy digest match the receipt, freshness and skew hold, and the exact CEL policy replayed on the tokenized inputs gives the same verdict.'],
         ],
       },
       { type: 'h2', id: 'keys', text: 'Public keys' },
       {
         type: 'p',
-        text: '`GET /v1/keys` returns the Gate and Executor public keys so auditors can verify without trusting your server. The `detent verify` CLI does the same offline.',
+        text: '`GET /v1/keys` returns the Gate and Executor public keys so auditors can verify without trusting your server. The CLI verifies one signed receipt against a supplied public key. Pair binding and evidence replay are available through the Go verification functions.',
       },
       {
         type: 'code',
@@ -553,7 +554,8 @@ go run ./cmd/detent keygen
           {
             label: 'Offline CLI',
             lang: 'bash',
-            code: `go run ./cmd/detent verify -receipt decision.json -pubkey <base64-ed25519-public-key>`,
+            code: `cd backend
+go run ./cmd/detent verify -receipt decision.json -pubkey <base64-ed25519-public-key>`,
           },
         ],
       },
@@ -563,11 +565,11 @@ go run ./cmd/detent keygen
     slug: 'mcp-proxy',
     group: 'Connect',
     title: 'MCP endpoint',
-    description: 'Stateless MCP 2026-07-28 over JSON-RPC.',
+    description: 'JSON-RPC tools/list and tools/call over HTTP.',
     blocks: [
       {
         type: 'p',
-        text: 'Point any MCP client at `POST /mcp`. The endpoint is stateless, so there is no session id. Detent manages its own execution context and idempotency.',
+        text: 'POST /mcp implements JSON-RPC tools/list and tools/call. Check client compatibility with this limited method set. Detent manages execution context and idempotency.',
       },
       { type: 'h2', id: 'list', text: 'tools/list' },
       {
@@ -641,10 +643,12 @@ go run ./cmd/detent keygen
         head: ['Method', 'Responsibility'],
         rows: [
           ['FetchState', 'GET the source resource. Version comes from the ETag header, with Last-Modified or updated_at as the source timestamp.'],
-          ['Execute', 'POST the write with the Idempotency-Key header. 4xx is a deterministic rejection. Timeouts, 5xx, 408, and 429 are an uncertain outcome.'],
+          ['Execute', 'POST the write with the Idempotency-Key header. Timeouts, 5xx, 408, and 429 are uncertain outcomes. Other unsuccessful HTTP responses are deterministic rejections.'],
           ['Reconcile', 'GET the result by idempotency key to settle `UNKNOWN_OUTCOME` without a second write.'],
         ],
       },
+      { type: 'h2', id: 'http-mode', text: 'Enable HTTP execution' },
+      { type: 'p', text: 'Set DETENT_CONNECTOR_MODE=http, DETENT_HTTP_BASE_URL, and DETENT_HTTP_CONNECTOR_ID. Configure DETENT_HTTP_INVOICE_PATH, DETENT_HTTP_ACCOUNT_PATH, DETENT_HTTP_EXECUTE_PATH, DETENT_HTTP_RECONCILE_PATH, DETENT_HTTP_LOCK_PATH, and DETENT_HTTP_UNLOCK_PATH as shown in backend/.env.example. HTTP mode serves the selected manifest. It uses the same vault store as the credential API. The connector receives tokenized input including recipient_hmac.' },
       { type: 'h2', id: 'fencing', text: 'Pre-commit fencing' },
       {
         type: 'p',
@@ -654,7 +658,7 @@ go run ./cmd/detent keygen
         type: 'callout',
         tone: 'note',
         title: 'Local development',
-        text: 'The reference adapter holds sample invoices `inv_1001` and `inv_2002` in memory so you can try every path without any external system.',
+        text: 'The reference adapter holds sample invoices `inv_1001` and `inv_2002` in memory for local execution. Their source timestamps are set at startup. Run the example promptly after starting the backend, or restart it to refresh the fixtures.',
       },
     ],
   },
@@ -666,13 +670,13 @@ go run ./cmd/detent keygen
     blocks: [
       {
         type: 'p',
-        text: 'AI agents should never hold your Stripe, NetSuite, or ERP API keys. Detent encrypts upstream connector credentials with AES-256-GCM inside PostgreSQL using `DETENT_VAULT_MASTER_KEY_B64` and decrypts them only in memory at the exact moment `httpadapter` signs an outbound request.',
+        text: 'AI agents should never hold your Stripe, NetSuite, or ERP API keys. Detent encrypts upstream connector credentials with AES-256-GCM inside PostgreSQL using `DETENT_VAULT_MASTER_KEY_B64` and decrypts them only in memory when httpadapter attaches authentication to an outbound request.',
       },
       {
         type: 'list',
         items: [
           'Plaintext secrets are never returned by any API endpoint after saving. Only a masked preview such as `sk_live_••••7f2c` is shown.',
-          'Revoking a connector credential (`DELETE /v1/connectors/{id}/credential`) causes outbound calls to fail closed immediately.',
+          'Revoking a credential blocks subsequent credential resolutions. Requests already sent upstream can still complete.',
           'Use `POST /v1/connectors/{id}/probe` or the Test connection button in the Console to verify live upstream connectivity.',
         ],
       },
@@ -713,7 +717,7 @@ go run ./cmd/detent keygen
     blocks: [
       {
         type: 'p',
-        text: 'The `@detent/sdk` client in `sdk/src/index.ts` wraps `/v1/execute`, `/v1/approvals`, `/v1/executions/{id}/compensate`, and `/v1/receipts/verify` with zero external dependencies.',
+        text: 'Use the local SDK source or link the sdk directory in your workspace. Registry publication is unverified. The `@detent/sdk` client in `sdk/src/index.ts` wraps `/v1/execute`, `/v1/approvals`, `/v1/executions/{id}/compensate`, and `/v1/receipts/verify` with zero external dependencies.',
       },
       {
         type: 'code',
@@ -731,7 +735,7 @@ const detent = new DetentClient({
 const result = await detent.execute({
   tool: 'payouts.disburse_invoice',
   idempotencyKey: 'inv-1001-attempt-1',
-  onBehalfOf: 'treasury-ops',
+  onBehalfOf: 'treasury-ops', // authenticated credentials determine the effective principal
   input: { invoice_id: 'inv_1001', recipient: 'vendor_acme_01', amount_minor: 40000 },
 });`,
           },
@@ -804,7 +808,7 @@ export function isValid(secret, rawBody, header) {
     blocks: [
       {
         type: 'p',
-        text: 'This guide follows `payouts.disburse_invoice`. Payouts up to $500 go through on their own. Larger ones wait for treasury. A vendor can receive at most $50,000 in 30 days.',
+        text: 'This guide follows `payouts.disburse_invoice`. Payouts up to $500 go through on their own. Larger ones wait for treasury. The default PostgreSQL budget limits the tenant-level vendor_30d bucket to $50,000 per UTC calendar month.',
       },
       { type: 'h2', id: 'small', text: '1. A $400 payout' },
       {
@@ -824,7 +828,7 @@ export function isValid(secret, rawBody, header) {
       { type: 'h2', id: 'cap', text: '4. The vendor cap' },
       {
         type: 'p',
-        text: 'Once the reserved 30 day total reaches $50,000, the next reservation fails atomically and the verdict is `DENY` with `budget_exceeded`.',
+        text: 'Once the tenant-level monthly reserved total reaches $50,000, the next reservation fails atomically and the verdict is `DENY` with `budget_exceeded`.',
       },
     ],
   },
@@ -904,11 +908,13 @@ execution_capabilities:
           ['GET /v1/receipts/{execution_id}', 'Receipts for an execution.'],
           ['POST /v1/receipts/verify', 'Layer 1 signature verification of a receipt.'],
           ['GET /v1/receipts/export', 'Downloadable JSON audit bundle with receipts and public keys.'],
-          ['GET / POST / DELETE /v1/api-keys', 'List, mint, and revoke role-scoped dt_live_... API keys (admin role).'],
+          ['GET / POST /v1/api-keys; DELETE /v1/api-keys/{key_id}', 'List, mint, and revoke API keys with role, optional agent_id, and allowed_tools scopes (admin role).'],
           ['GET / PUT / DELETE / POST /v1/connectors/*', 'Manage AES-256-GCM vaulted connector credentials and run connection probes.'],
           ['POST /mcp', 'Stateless MCP JSON-RPC (tools/list, tools/call).'],
         ],
       },
+      { type: 'h2', id: 'key-scopes', text: 'API key scopes' },
+      { type: 'p', text: 'POST /v1/api-keys accepts tenant_id, name, role, agent_id, and allowed_tools. Bind a refund agent with allowed_tools set to ["refunds.issue_refund"]. Exact tool restrictions apply to HTTP execution and MCP tools/call. An empty array denies every tool. Omitting the array preserves unrestricted tool access within the role, including older keys. The authenticated agent_id replaces the caller field. MCP scope failures return a JSON-RPC error.' },
       { type: 'h2', id: 'execute', text: 'POST /v1/execute' },
       {
         type: 'table',
@@ -927,7 +933,7 @@ execution_capabilities:
         rows: [
           ['400', 'Malformed body or an invalid request.'],
           ['401', 'Missing, invalid, or revoked bearer token / API key.'],
-          ['403', 'Valid key, but its role (execute vs approve vs admin) is not permitted on this route.'],
+          ['403', 'The key role is forbidden or the requested HTTP tool falls outside allowed_tools.'],
           ['409', 'Same key with a different payload, resource already in flight, replayed approval, or tool not compensatable.'],
           ['429', 'Per-client token bucket rate limit exceeded (check Retry-After header).'],
           ['202', 'Accepted and awaiting human approval.'],
@@ -943,7 +949,7 @@ execution_capabilities:
     blocks: [
       {
         type: 'p',
-        text: 'Detent is one Go binary and a PostgreSQL database. It runs inside your VPC, and raw payloads never leave your network.',
+        text: 'Deploy the Go binary with PostgreSQL and configure the upstream network destinations. HTTP mode sends the tokenized execution payload to the selected upstream.',
       },
       { type: 'h2', id: 'env', text: 'Environment variables' },
       {
@@ -956,9 +962,9 @@ execution_capabilities:
           ['DETENT_GATE_PRIVATE_KEY_B64', 'Gate Ed25519 key from `detent keygen`.'],
           ['DETENT_EXEC_PRIVATE_KEY_B64', 'Executor Ed25519 key from `detent keygen`.'],
           ['DETENT_VAULT_MASTER_KEY_B64', '32-byte AES-256-GCM master key for encrypted connector credentials from `detent keygen`.'],
-          ['DETENT_AUTH_SECRET', 'Enables bearer token authentication on all routes.'],
+          ['DETENT_AUTH_SECRET', 'Requires authentication except OPTIONS, /healthz, /readyz, and /v1/keys. API keys and signed workload tokens are accepted.'],
           ['DETENT_RATE_LIMIT_RPS', 'Per-client rate limit in requests/sec (default 200, 0 disables).'],
-          ['DETENT_APPROVAL_TTL_HOURS', 'Hours before pending approvals auto-expire to DENIED (default 24).'],
+          ['DETENT_APPROVAL_TTL_HOURS', 'Approval deadline in hours (default 24). PostgreSQL sweeper runs each minute. Submission checks expiry directly.'],
           ['DETENT_CORS_ORIGINS', 'Comma separated allowed origins. `*` by default.'],
           ['DETENT_WEBHOOK_URL / DETENT_WEBHOOK_SECRET', 'Signed event notifications.'],
           ['DETENT_DB_MAX_CONNS', 'Connection pool size. Default 64.'],
@@ -976,9 +982,11 @@ execution_capabilities:
           {
             label: 'Generate',
             lang: 'bash',
-            code: `go run ./cmd/detent keygen
+            code: `cd backend
+go run ./cmd/detent keygen
 # DETENT_GATE_PRIVATE_KEY_B64=...
-# DETENT_EXEC_PRIVATE_KEY_B64=...`,
+# DETENT_EXEC_PRIVATE_KEY_B64=...
+# DETENT_VAULT_MASTER_KEY_B64=...`,
           },
         ],
       },
@@ -986,15 +994,17 @@ execution_capabilities:
         type: 'callout',
         tone: 'warning',
         title: 'Production keys',
-        text: 'Without these variables Detent generates ephemeral keys on every start. Receipts signed earlier will no longer verify against the new public keys.',
+        text: 'Persist all three keys. Changing the signing keys changes the public keys used for receipt verification. Losing the vault master key prevents decryption of saved credentials.',
       },
+      { type: 'h2', id: 'hosted-console', text: 'Hosted frontend connection' },
+      { type: 'p', text: 'Set VITE_API_URL before building the frontend and DETENT_CORS_ORIGINS to the frontend origin on the backend. The current console helper needs Bearer credential support to access an authenticated deployment. Hosted deployment remains unverified.' },
       { type: 'h2', id: 'deploy', text: 'Deploying' },
       {
         type: 'list',
         items: [
           'Linux VPS: cross-compile with `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/detent`, upload it with `migrations/` and `manifests/`, and run it under systemd.',
           'Container platforms: the included Dockerfile builds on the platform, so you do not need Docker locally.',
-          'Concurrency: the default pool is sized for more than 50 simultaneous executions.',
+          'Database pool defaults to 64 connections. Configure DETENT_DB_MAX_CONNS for your database connection allowance.',
         ],
       },
     ],

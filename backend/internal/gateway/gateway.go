@@ -208,15 +208,17 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		TenantID string `json:"tenant_id"`
-		Name     string `json:"name"`
-		Role     string `json:"role"`
+		TenantID     string   `json:"tenant_id"`
+		Name         string   `json:"name"`
+		Role         string   `json:"role"`
+		AgentID      string   `json:"agent_id"`
+		AllowedTools []string `json:"allowed_tools"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
 		return
 	}
-	created, err := s.orch.KeyStore().Create(r.Context(), req.TenantID, req.Name, req.Role)
+	created, err := s.orch.KeyStore().CreateScoped(r.Context(), req.TenantID, req.Name, req.Role, req.AgentID, req.AllowedTools)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -355,9 +357,14 @@ func withAuth(orch *coordinator.Orchestrator, next http.Handler) http.Handler {
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 				return
 			}
-			ctx := context.WithValue(r.Context(), callerCtxKey{}, identity.CallerContext{
+			agentID := apiKey.AgentID
+			if agentID == "" {
+				agentID = apiKey.KeyID
+			}
+			ctx := context.WithValue(r.Context(), apiKeyScopeContext{}, apiKey.AllowedTools)
+			ctx = context.WithValue(ctx, callerCtxKey{}, identity.CallerContext{
 				TenantID:    apiKey.TenantID,
-				AgentID:     apiKey.KeyID,
+				AgentID:     agentID,
 				PrincipalID: apiKey.Name,
 				Role:        apiKey.Role,
 			})
@@ -561,6 +568,20 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+type apiKeyScopeContext struct{}
+
+func toolAllowed(r *http.Request, tool string) bool {
+	scopes, _ := r.Context().Value(apiKeyScopeContext{}).([]string)
+	if scopes == nil {
+		return true
+	}
+	for _, allowed := range scopes {
+		if allowed == tool {
+			return true
+		}
+	}
+	return false
+}
 func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 	if !requireRole(w, r, "execute", "admin") {
 		return
@@ -583,6 +604,10 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 		cmd.Caller.PrincipalID = verified.PrincipalID
 	}
 
+	if !toolAllowed(r, cmd.Tool) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "tool outside API key scope"})
+		return
+	}
 	out, err := s.orch.Execute(r.Context(), cmd)
 	if err != nil {
 		if errors.Is(err, idempotency.ErrPayloadConflict) || errors.Is(err, idempotency.ErrResourceInFlight) {
@@ -704,6 +729,10 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		})
 	case "tools/call":
 		name, _ := req.Params["name"].(string)
+		if !toolAllowed(r, name) {
+			writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32001, "message": "tool outside API key scope"}})
+			return
+		}
 		args, _ := req.Params["arguments"].(map[string]any)
 		idemKey := r.Header.Get("Idempotency-Key")
 		if idemKey == "" {

@@ -163,13 +163,40 @@ func (s *Server) handleSimulate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func resolveTenant(r *http.Request, requested string) string {
+	if caller, ok := verifiedCallerFromContext(r.Context()); ok && caller.TenantID != "" {
+		return caller.TenantID
+	}
+	if requested != "" {
+		return requested
+	}
+	return "default"
+}
+
+func (s *Server) requireExecutionTenant(w http.ResponseWriter, r *http.Request, executionID string) bool {
+	caller, ok := verifiedCallerFromContext(r.Context())
+	if !ok || caller.TenantID == "" {
+		return true
+	}
+	owner, found := s.orch.ExecutionTenant(r.Context(), executionID)
+	if !found || owner != caller.TenantID {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "execution not found"})
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
-	ev, err := s.orch.Timeline(r.Context(), r.PathValue("id"))
+	id := r.PathValue("id")
+	if !s.requireExecutionTenant(w, r, id) {
+		return
+	}
+	ev, err := s.orch.Timeline(r.Context(), id)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"execution_id": r.PathValue("id"), "events": ev})
+	writeJSON(w, http.StatusOK, map[string]any{"execution_id": id, "events": ev})
 }
 
 func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
@@ -177,12 +204,20 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
+	tenant := ""
+	if caller, ok := verifiedCallerFromContext(r.Context()); ok {
+		tenant = caller.TenantID
+	}
 	w.Header().Set("Content-Disposition", "attachment; filename=detent-audit-bundle.json")
-	writeJSON(w, http.StatusOK, s.orch.ExportBundle(limit))
+	writeJSON(w, http.StatusOK, s.orch.ExportBundleForTenant(tenant, limit))
 }
 
 func (s *Server) handleBudgets(w http.ResponseWriter, r *http.Request) {
-	b, err := s.orch.Buckets(r.Context())
+	tenant := ""
+	if caller, ok := verifiedCallerFromContext(r.Context()); ok {
+		tenant = caller.TenantID
+	}
+	b, err := s.orch.BucketsForTenant(r.Context(), tenant)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -191,10 +226,10 @@ func (s *Server) handleBudgets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.URL.Query().Get("tenant_id")
-	if tenantID == "" {
-		tenantID = "default"
+	if !requireRole(w, r, "admin") {
+		return
 	}
+	tenantID := resolveTenant(r, r.URL.Query().Get("tenant_id"))
 	keys, err := s.orch.KeyStore().List(r.Context(), tenantID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -218,7 +253,8 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
 		return
 	}
-	created, err := s.orch.KeyStore().CreateScoped(r.Context(), req.TenantID, req.Name, req.Role, req.AgentID, req.AllowedTools)
+	tenantID := resolveTenant(r, req.TenantID)
+	created, err := s.orch.KeyStore().CreateScoped(r.Context(), tenantID, req.Name, req.Role, req.AgentID, req.AllowedTools)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -230,10 +266,7 @@ func (s *Server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 	if !requireRole(w, r, "admin") {
 		return
 	}
-	tenantID := r.URL.Query().Get("tenant_id")
-	if tenantID == "" {
-		tenantID = "default"
-	}
+	tenantID := resolveTenant(r, r.URL.Query().Get("tenant_id"))
 	keyID := r.PathValue("key_id")
 	if err := s.orch.KeyStore().Revoke(r.Context(), tenantID, keyID); err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
@@ -243,10 +276,7 @@ func (s *Server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListConnectors(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.URL.Query().Get("tenant_id")
-	if tenantID == "" {
-		tenantID = "default"
-	}
+	tenantID := resolveTenant(r, r.URL.Query().Get("tenant_id"))
 	items, err := s.orch.Vault().List(r.Context(), tenantID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -273,7 +303,7 @@ func (s *Server) handleUpsertConnectorCredential(w http.ResponseWriter, r *http.
 		return
 	}
 	status, err := s.orch.Vault().Upsert(r.Context(), vault.UpsertInput{
-		TenantID:    req.TenantID,
+		TenantID:    resolveTenant(r, req.TenantID),
 		ConnectorID: connectorID,
 		DisplayName: req.DisplayName,
 		BaseURL:     req.BaseURL,
@@ -292,10 +322,7 @@ func (s *Server) handleRevokeConnectorCredential(w http.ResponseWriter, r *http.
 	if !requireRole(w, r, "admin") {
 		return
 	}
-	tenantID := r.URL.Query().Get("tenant_id")
-	if tenantID == "" {
-		tenantID = "default"
-	}
+	tenantID := resolveTenant(r, r.URL.Query().Get("tenant_id"))
 	connectorID := r.PathValue("connector_id")
 	if err := s.orch.Vault().Revoke(r.Context(), tenantID, connectorID); err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
@@ -305,10 +332,7 @@ func (s *Server) handleRevokeConnectorCredential(w http.ResponseWriter, r *http.
 }
 
 func (s *Server) handleProbeConnector(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.URL.Query().Get("tenant_id")
-	if tenantID == "" {
-		tenantID = "default"
-	}
+	tenantID := resolveTenant(r, r.URL.Query().Get("tenant_id"))
 	connectorID := r.PathValue("connector_id")
 	res, err := s.orch.Vault().Probe(r.Context(), tenantID, connectorID)
 	if err != nil {
@@ -465,10 +489,7 @@ func (s *Server) handleListManifests(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleGetPolicyParams(w http.ResponseWriter, r *http.Request) {
 	policyID := r.PathValue("policy_id")
-	tenantID := r.URL.Query().Get("tenant_id")
-	if tenantID == "" {
-		tenantID = "default"
-	}
+	tenantID := resolveTenant(r, r.URL.Query().Get("tenant_id"))
 	ov, err := s.orch.ParamStore().GetOverride(r.Context(), tenantID, policyID)
 	if err == nil && ov != nil {
 		writeJSON(w, http.StatusOK, ov)
@@ -493,6 +514,9 @@ func (s *Server) handleCompensate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if !s.requireExecutionTenant(w, r, id) {
+		return
+	}
 	var req struct {
 		Reason string `json:"reason"`
 	}
@@ -627,6 +651,9 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetExecution(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !s.requireExecutionTenant(w, r, id) {
+		return
+	}
 	out, ok := s.orch.GetExecution(id)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "execution not found"})
@@ -643,6 +670,16 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
 		return
+	}
+	if !s.requireExecutionTenant(w, r, cmd.ExecutionID) {
+		return
+	}
+	if verified, ok := verifiedCallerFromContext(r.Context()); ok {
+		if verified.PrincipalID != "" {
+			cmd.ApproverID = verified.PrincipalID
+		} else if verified.AgentID != "" {
+			cmd.ApproverID = verified.AgentID
+		}
 	}
 	out, err := s.orch.SubmitApproval(r.Context(), cmd)
 	if err != nil {
@@ -666,9 +703,7 @@ func (s *Server) handleUpdatePolicyParams(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
 		return
 	}
-	if req.TenantID == "" {
-		req.TenantID = "default"
-	}
+	req.TenantID = resolveTenant(r, req.TenantID)
 	req.PolicyID = policyID
 	if req.Mode == "" {
 		req.Mode = policy.ModeEnforce
@@ -685,6 +720,9 @@ func (s *Server) handleUpdatePolicyParams(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleGetReceipts(w http.ResponseWriter, r *http.Request) {
 	execID := r.PathValue("execution_id")
+	if !s.requireExecutionTenant(w, r, execID) {
+		return
+	}
 	receipts, ok := s.orch.GetReceipts(execID)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "execution receipts not found"})
@@ -716,6 +754,9 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		manifests := s.orch.Manifests()
 		tools := make([]map[string]any, 0, len(manifests))
 		for _, m := range manifests {
+			if !toolAllowed(r, m.Tool) {
+				continue
+			}
 			tools = append(tools, map[string]any{
 				"name":          m.Tool,
 				"reversibility": m.Reversibility,
@@ -728,6 +769,9 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 			"result":  map[string]any{"tools": tools},
 		})
 	case "tools/call":
+		if !requireRole(w, r, "execute", "admin") {
+			return
+		}
 		name, _ := req.Params["name"].(string)
 		if !toolAllowed(r, name) {
 			writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32001, "message": "tool outside API key scope"}})

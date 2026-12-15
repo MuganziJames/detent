@@ -94,7 +94,7 @@ func (a *Adapter) FetchState(ctx context.Context, req connectors.FetchStateReque
 		return connectors.FetchStateResponse{}, fmt.Errorf("decode state %s: %w", req.SourceID, err)
 	}
 
-	version := strings.Trim(resp.Header.Get("ETag"), `"`)
+	version := cleanETag(resp.Header.Get("ETag"))
 	if version == "" {
 		if v, ok := data["version"].(string); ok && v != "" {
 			version = v
@@ -233,14 +233,14 @@ func (a *Adapter) Lock(ctx context.Context, tenant, resource, version string) (s
 		return "", errors.New("missing lock endpoint")
 	}
 	path := strings.ReplaceAll(a.cfg.LockTemplate, "{resource_id}", url.PathEscape(resource))
-	return a.LockConditional(ctx, tenant, path, strconv.Quote(version), map[string]any{"status": "payout_locked"})
+	return a.LockConditional(ctx, tenant, path, strconv.Quote(cleanETag(version)), map[string]any{"status": "payout_locked"})
 }
 func (a *Adapter) Unlock(ctx context.Context, tenant, resource, version string) error {
 	if a.cfg.UnlockTemplate == "" || version == "" {
 		return errors.New("missing unlock endpoint or lock ETag")
 	}
 	path := strings.ReplaceAll(a.cfg.UnlockTemplate, "{resource_id}", url.PathEscape(resource))
-	_, err := a.LockConditional(ctx, tenant, path, strconv.Quote(version), map[string]any{"status": "approved"})
+	_, err := a.LockConditional(ctx, tenant, path, strconv.Quote(cleanETag(version)), map[string]any{"status": "approved"})
 	return err
 }
 
@@ -273,7 +273,16 @@ func (a *Adapter) LockConditional(ctx context.Context, tenantID, path, expectedE
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", fmt.Errorf("conditional lock returned HTTP %d", resp.StatusCode)
 	}
-	return strings.Trim(resp.Header.Get("ETag"), `"`), nil
+	return cleanETag(resp.Header.Get("ETag")), nil
+}
+
+// cleanETag strips an optional HTTP weak validator prefix (W/) and surrounding quotes.
+func cleanETag(raw string) string {
+	s := strings.TrimSpace(raw)
+	if strings.HasPrefix(s, "W/") || strings.HasPrefix(s, "w/") {
+		s = s[2:]
+	}
+	return strings.Trim(strings.TrimSpace(s), `"`)
 }
 
 func (a *Adapter) resolveURL(pathOrURL string) string {

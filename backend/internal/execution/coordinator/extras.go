@@ -135,12 +135,43 @@ func (o *Orchestrator) Timeline(ctx context.Context, executionID string) ([]Exec
 	return o.pgExec.ListEvents(ctx, executionID)
 }
 
-// Buckets returns live budget utilization for the Console meter.
+// Buckets returns live budget utilization for the Console meter (optionally scoped to tenantID).
 func (o *Orchestrator) Buckets(ctx context.Context) ([]budgets.BucketUsage, error) {
+	return o.BucketsForTenant(ctx, "")
+}
+
+func (o *Orchestrator) BucketsForTenant(ctx context.Context, tenantID string) ([]budgets.BucketUsage, error) {
 	if o.pgBudgets == nil {
 		return []budgets.BucketUsage{}, nil
 	}
-	return o.pgBudgets.ListBuckets(ctx, 20)
+	all, err := o.pgBudgets.ListBuckets(ctx, 50)
+	if err != nil || tenantID == "" {
+		return all, err
+	}
+	filtered := make([]budgets.BucketUsage, 0, len(all))
+	for _, b := range all {
+		if b.TenantID == tenantID {
+			filtered = append(filtered, b)
+		}
+	}
+	return filtered, nil
+}
+
+// ExecutionTenant looks up the owning tenant_id for an execution_id to enforce cross-tenant isolation.
+func (o *Orchestrator) ExecutionTenant(ctx context.Context, executionID string) (string, bool) {
+	o.mu.Lock()
+	if entry, ok := o.executionsByID[executionID]; ok {
+		tid := entry.rec.TenantID
+		o.mu.Unlock()
+		return tid, true
+	}
+	o.mu.Unlock()
+	if o.pgExec != nil {
+		if rec, err := o.pgExec.Get(ctx, executionID); err == nil {
+			return rec.TenantID, true
+		}
+	}
+	return "", false
 }
 
 type ExportedExecution struct {
@@ -158,12 +189,16 @@ type AuditBundle struct {
 
 // ExportBundle packages recent receipts with the public keys needed to verify them offline.
 func (o *Orchestrator) ExportBundle(limit int) AuditBundle {
+	return o.ExportBundleForTenant("", limit)
+}
+
+func (o *Orchestrator) ExportBundleForTenant(tenantID string, limit int) AuditBundle {
 	b := AuditBundle{
 		GeneratedAt: time.Now().UTC().Format(time.RFC3339),
 		Keys:        o.PublicKeys(),
 		Executions:  []ExportedExecution{},
 	}
-	for _, ex := range o.ListExecutions(limit) {
+	for _, ex := range o.ListExecutionsFiltered(ListFilter{Tenant: tenantID, Limit: limit}) {
 		receipts, _ := o.GetReceipts(ex.ExecutionID)
 		b.Executions = append(b.Executions, ExportedExecution{
 			ExecutionID: ex.ExecutionID,

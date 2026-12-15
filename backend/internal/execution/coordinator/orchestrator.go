@@ -25,6 +25,7 @@ import (
 	"github.com/detent-dev/detent/internal/proofs"
 	"github.com/detent-dev/detent/internal/state/providers"
 	"github.com/detent-dev/detent/internal/state/snapshots"
+	"github.com/detent-dev/detent/internal/vault"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel"
 )
@@ -109,6 +110,8 @@ type Orchestrator struct {
 	pgAppr     *approvals.PGStore
 	pgOutbox   *outbox.PGStore
 	pgReceipts *proofs.PGStore
+	keyStore   *identity.KeyStore
+	vaultStore *vault.Store
 	webhookSem chan struct{}
 
 	// Durable in-memory state (used when running without PostgreSQL).
@@ -141,6 +144,10 @@ func NewOrchestrator(
 		paramStore = policy.NewMemoryParamStore()
 	}
 
+	devVaultKey := make([]byte, 32)
+	_, _ = rand.Read(devVaultKey)
+	devVault, _ := vault.NewStore(nil, devVaultKey)
+
 	o := &Orchestrator{
 		manifest:          manifest,
 		basePolicy:        basePolicy,
@@ -160,6 +167,8 @@ func NewOrchestrator(
 		activeResources:   make(map[string]string),
 		vendorReserved:    make(map[string]int64),
 		consumedApprovals: make(map[approvals.ApprovalKey]bool),
+		keyStore:          identity.NewKeyStore(nil),
+		vaultStore:        devVault,
 		webhookSem:        make(chan struct{}, 32),
 	}
 	if manifest != nil && basePolicy != nil {
@@ -322,6 +331,27 @@ func (o *Orchestrator) AttachPostgres(pool *pgxpool.Pool) {
 	o.pgAppr = approvals.NewPGStore(pool)
 	o.pgOutbox = outbox.NewPGStore(pool)
 	o.pgReceipts = proofs.NewPGStore(pool)
+	o.keyStore = identity.NewKeyStore(pool)
+	if o.vaultStore != nil {
+		o.vaultStore.SetPool(pool)
+	}
+}
+
+func (o *Orchestrator) KeyStore() *identity.KeyStore {
+	return o.keyStore
+}
+
+func (o *Orchestrator) SetVault(v *vault.Store) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.pgPool != nil && v != nil {
+		v.SetPool(o.pgPool)
+	}
+	o.vaultStore = v
+}
+
+func (o *Orchestrator) Vault() *vault.Store {
+	return o.vaultStore
 }
 
 // Ping verifies live PostgreSQL connectivity for /readyz health probes.
@@ -927,11 +957,17 @@ func (o *Orchestrator) HandleOutboxJob(ctx context.Context, job *outbox.Job) err
 }
 
 func (o *Orchestrator) ListExecutions(limit int) []ExecuteOutcome {
+	return o.ListExecutionsFiltered(ListFilter{Limit: limit})
+}
+
+// ListExecutionsFiltered supports state, tool, tenant filters plus limit and offset paging.
+func (o *Orchestrator) ListExecutionsFiltered(f ListFilter) []ExecuteOutcome {
+	limit := f.Limit
 	if limit <= 0 {
 		limit = 50
 	}
 	if o.pgExec != nil {
-		recs, err := o.pgExec.List(context.Background(), limit)
+		recs, err := o.pgExec.ListFiltered(context.Background(), f)
 		if err == nil {
 			out := make([]ExecuteOutcome, 0, len(recs))
 			for _, rec := range recs {
@@ -981,6 +1017,15 @@ func (o *Orchestrator) ListExecutions(limit int) []ExecuteOutcome {
 	defer o.mu.Unlock()
 	out := make([]ExecuteOutcome, 0, len(o.executionsByID))
 	for _, entry := range o.executionsByID {
+		if f.State != "" && string(entry.rec.State) != f.State {
+			continue
+		}
+		if f.Tool != "" && entry.rec.ToolName != f.Tool {
+			continue
+		}
+		if f.Tenant != "" && entry.rec.TenantID != f.Tenant {
+			continue
+		}
 		out = append(out, entry.outcome)
 		if len(out) >= limit {
 			break

@@ -68,6 +68,13 @@ type EvalInput struct {
 	Params  map[string]any
 }
 
+// RuleTrace records how one CEL rule evaluated during a decision or simulation.
+type RuleTrace struct {
+	RuleID  string  `json:"rule_id"`
+	Matched bool    `json:"matched"`
+	Outcome Verdict `json:"outcome"`
+}
+
 // EvalResult captures the deterministic verdict, triggered rules, and effective mode.
 type EvalResult struct {
 	PolicyID          string
@@ -75,6 +82,7 @@ type EvalResult struct {
 	Verdict           Verdict
 	ShadowVerdict     Verdict
 	ReasonCodes       []string
+	RuleTraces        []RuleTrace
 	ApproversRef      string
 	DisallowRequester bool
 }
@@ -161,6 +169,7 @@ func (e *Engine) Evaluate(in EvalInput) (EvalResult, error) {
 		if cr.rule.OnFail != "" && !matched {
 			res.Verdict = cr.rule.OnFail
 			res.ReasonCodes = append(res.ReasonCodes, fmt.Sprintf("rule_failed:%s", cr.rule.ID))
+			res.RuleTraces = append(res.RuleTraces, RuleTrace{RuleID: cr.rule.ID, Matched: false, Outcome: cr.rule.OnFail})
 			return applyMode(res), nil
 		}
 
@@ -168,12 +177,14 @@ func (e *Engine) Evaluate(in EvalInput) (EvalResult, error) {
 		if cr.rule.OnMatch != "" && matched {
 			res.Verdict = cr.rule.OnMatch
 			res.ReasonCodes = append(res.ReasonCodes, fmt.Sprintf("rule_matched:%s", cr.rule.ID))
+			res.RuleTraces = append(res.RuleTraces, RuleTrace{RuleID: cr.rule.ID, Matched: true, Outcome: cr.rule.OnMatch})
 			res.ApproversRef = cr.rule.ApproversRef
 			if cr.rule.SegregationOfDuties != nil {
 				res.DisallowRequester = cr.rule.SegregationOfDuties.DisallowRequester
 			}
 			return applyMode(res), nil
 		}
+		res.RuleTraces = append(res.RuleTraces, RuleTrace{RuleID: cr.rule.ID, Matched: matched, Outcome: VerdictAllow})
 	}
 
 	res.ReasonCodes = append(res.ReasonCodes, "policy_passed")

@@ -1,10 +1,18 @@
+import { useEffect, useState } from 'react';
 import { ConsoleLayout } from '../components/ConsoleLayout';
-import { Card, PageHeader, Stat } from '../components/ConsoleUI';
+import { Card, PageHeader, Stat, primaryBtn } from '../components/ConsoleUI';
+import { exportAuditBundleUrl, getBudgets, type BudgetBucket } from '../lib/api';
 import { amountOf, money, plainStatus } from '../lib/plain';
 import { useExecutions } from '../lib/useExecutions';
 
 export function ReportsPage() {
   const { items } = useExecutions();
+  const [buckets, setBuckets] = useState<BudgetBucket[]>([]);
+
+  useEffect(() => {
+    getBudgets().then(setBuckets).catch(() => {});
+  }, []);
+
   const total = items.length;
   const groups = [
     { label: 'Paid automatically', tone: 'good', bar: 'bg-success' },
@@ -19,7 +27,15 @@ export function ReportsPage() {
   return (
     <ConsoleLayout>
       <div className="flex flex-col gap-gutter-lg">
-        <PageHeader title="Reports" subtitle="A summary you can share with your finance and leadership teams." />
+        <PageHeader
+          title="Reports"
+          subtitle="A summary you can share with finance, leadership, and external auditors."
+          action={
+            <a href={exportAuditBundleUrl(100)} download="detent-audit-bundle.json" className={primaryBtn}>
+              Download audit bundle
+            </a>
+          }
+        />
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-gutter-md">
           <Stat label="TOTAL REQUESTS" value={total} hint="From your AI assistants" />
           <Stat label="HANDLED AUTOMATICALLY" value={`${automatic}%`} hint="No human time needed" />
@@ -39,10 +55,31 @@ export function ReportsPage() {
             </div>
           ))}
         </Card>
+        {buckets.length > 0 && (
+          <Card className="flex flex-col gap-gutter-sm">
+            <h2 className="font-title text-title-md text-on-surface">Monthly spending limits</h2>
+            {buckets.map((b) => {
+              const pct = b.limit_minor > 0 ? Math.min(100, Math.round((b.reserved_minor / b.limit_minor) * 100)) : 0;
+              return (
+                <div key={`${b.tenant_id}-${b.bucket_key}-${b.window_start}`} className="flex flex-col gap-1">
+                  <div className="flex justify-between font-body text-body-sm text-on-surface">
+                    <span>{b.tenant_id} ({b.bucket_key})</span>
+                    <span className="text-on-surface-variant">
+                      {money(b.reserved_minor / 100)} / {money(b.limit_minor / 100)} ({pct}%)
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-surface-container overflow-hidden">
+                    <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </Card>
+        )}
         <Card>
           <h2 className="font-title text-title-md text-on-surface">Audit trail</h2>
           <p className="font-body text-body-sm text-on-surface-variant pt-1">
-            Every decision is saved with a tamper-proof record. Your auditors can verify them independently.
+            The downloadable audit bundle packages every signed Decision Receipt, Outcome Receipt, and public verification key so auditors can verify your history offline.
           </p>
         </Card>
       </div>

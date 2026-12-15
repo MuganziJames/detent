@@ -2,12 +2,18 @@ package gateway
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/detent-dev/detent/internal/approvals"
@@ -16,6 +22,7 @@ import (
 	"github.com/detent-dev/detent/internal/identity"
 	"github.com/detent-dev/detent/internal/policy"
 	"github.com/detent-dev/detent/internal/proofs"
+	"github.com/detent-dev/detent/internal/vault"
 )
 
 type Server struct {
@@ -40,7 +47,289 @@ func NewHandler(orch *coordinator.Orchestrator) http.Handler {
 	mux.HandleFunc("GET /v1/receipts/{execution_id}", s.handleGetReceipts)
 	mux.HandleFunc("POST /v1/receipts/verify", s.handleVerifyReceipt)
 	mux.HandleFunc("POST /mcp", s.handleMCP)
-	return withRecover(withCORS(withAuth(withBodyLimit(1<<20, mux))))
+	mux.HandleFunc("POST /v1/policies/simulate", s.handleSimulate)
+	mux.HandleFunc("GET /v1/executions/{id}/timeline", s.handleTimeline)
+	mux.HandleFunc("GET /v1/receipts/export", s.handleExport)
+	mux.HandleFunc("GET /v1/budgets", s.handleBudgets)
+	mux.HandleFunc("GET /v1/api-keys", s.handleListAPIKeys)
+	mux.HandleFunc("POST /v1/api-keys", s.handleCreateAPIKey)
+	mux.HandleFunc("DELETE /v1/api-keys/{key_id}", s.handleRevokeAPIKey)
+	mux.HandleFunc("GET /v1/connectors", s.handleListConnectors)
+	mux.HandleFunc("PUT /v1/connectors/{connector_id}/credential", s.handleUpsertConnectorCredential)
+	mux.HandleFunc("DELETE /v1/connectors/{connector_id}/credential", s.handleRevokeConnectorCredential)
+	mux.HandleFunc("POST /v1/connectors/{connector_id}/probe", s.handleProbeConnector)
+	return withRequestID(withRecover(withCORS(withRateLimit(withAuth(s.orch, withBodyLimit(1<<20, mux))))))
+}
+
+type ctxRequestID struct{}
+
+// withRequestID assigns X-Request-Id and writes one structured access log line per request.
+func withRequestID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.Header.Get("X-Request-Id")
+		if id == "" {
+			var b [8]byte
+			_, _ = rand.Read(b[:])
+			id = hex.EncodeToString(b[:])
+		}
+		w.Header().Set("X-Request-Id", id)
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		start := time.Now()
+		next.ServeHTTP(sw, r.WithContext(context.WithValue(r.Context(), ctxRequestID{}, id)))
+		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
+			slog.Info("request", "request_id", id, "method", r.Method, "path", r.URL.Path, "status", sw.status, "ms", time.Since(start).Milliseconds())
+		}
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusWriter) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+type bucket struct {
+	tokens float64
+	last   time.Time
+}
+
+// withRateLimit applies a per-client token bucket (DETENT_RATE_LIMIT_RPS, default 200, 0 disables).
+func withRateLimit(next http.Handler) http.Handler {
+	rps := 200.0
+	if raw := os.Getenv("DETENT_RATE_LIMIT_RPS"); raw != "" {
+		if v, err := strconv.ParseFloat(raw, 64); err == nil {
+			rps = v
+		}
+	}
+	if rps <= 0 {
+		return next
+	}
+	burst := rps * 2
+	var mu sync.Mutex
+	clients := map[string]*bucket{}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodOptions || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		key := r.Header.Get("Authorization")
+		if key == "" {
+			key = r.RemoteAddr
+			if i := strings.LastIndex(key, ":"); i > 0 {
+				key = key[:i]
+			}
+		}
+		now := time.Now()
+		mu.Lock()
+		b, ok := clients[key]
+		if !ok {
+			b = &bucket{tokens: burst, last: now}
+			clients[key] = b
+		}
+		b.tokens += now.Sub(b.last).Seconds() * rps
+		if b.tokens > burst {
+			b.tokens = burst
+		}
+		b.last = now
+		allowed := b.tokens >= 1
+		if allowed {
+			b.tokens--
+		}
+		mu.Unlock()
+		if !allowed {
+			w.Header().Set("Retry-After", "1")
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleSimulate(w http.ResponseWriter, r *http.Request) {
+	var req coordinator.SimulateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
+		return
+	}
+	out, err := s.orch.Simulate(req)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
+	ev, err := s.orch.Timeline(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"execution_id": r.PathValue("id"), "events": ev})
+}
+
+func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	w.Header().Set("Content-Disposition", "attachment; filename=detent-audit-bundle.json")
+	writeJSON(w, http.StatusOK, s.orch.ExportBundle(limit))
+}
+
+func (s *Server) handleBudgets(w http.ResponseWriter, r *http.Request) {
+	b, err := s.orch.Buckets(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"buckets": b})
+}
+
+func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
+	tenantID := r.URL.Query().Get("tenant_id")
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	keys, err := s.orch.KeyStore().List(r.Context(), tenantID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"api_keys": keys})
+}
+
+func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
+	if !requireRole(w, r, "admin") {
+		return
+	}
+	var req struct {
+		TenantID string `json:"tenant_id"`
+		Name     string `json:"name"`
+		Role     string `json:"role"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
+		return
+	}
+	created, err := s.orch.KeyStore().Create(r.Context(), req.TenantID, req.Name, req.Role)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
+	if !requireRole(w, r, "admin") {
+		return
+	}
+	tenantID := r.URL.Query().Get("tenant_id")
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	keyID := r.PathValue("key_id")
+	if err := s.orch.KeyStore().Revoke(r.Context(), tenantID, keyID); err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"key_id": keyID, "revoked": true})
+}
+
+func (s *Server) handleListConnectors(w http.ResponseWriter, r *http.Request) {
+	tenantID := r.URL.Query().Get("tenant_id")
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	items, err := s.orch.Vault().List(r.Context(), tenantID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"connectors": items})
+}
+
+func (s *Server) handleUpsertConnectorCredential(w http.ResponseWriter, r *http.Request) {
+	if !requireRole(w, r, "admin") {
+		return
+	}
+	connectorID := r.PathValue("connector_id")
+	var req struct {
+		TenantID    string         `json:"tenant_id"`
+		DisplayName string         `json:"display_name"`
+		BaseURL     string         `json:"base_url"`
+		AuthType    vault.AuthType `json:"auth_type"`
+		HeaderName  string         `json:"header_name"`
+		Secret      string         `json:"secret"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
+		return
+	}
+	status, err := s.orch.Vault().Upsert(r.Context(), vault.UpsertInput{
+		TenantID:    req.TenantID,
+		ConnectorID: connectorID,
+		DisplayName: req.DisplayName,
+		BaseURL:     req.BaseURL,
+		AuthType:    req.AuthType,
+		HeaderName:  req.HeaderName,
+		Plaintext:   req.Secret,
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) handleRevokeConnectorCredential(w http.ResponseWriter, r *http.Request) {
+	if !requireRole(w, r, "admin") {
+		return
+	}
+	tenantID := r.URL.Query().Get("tenant_id")
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	connectorID := r.PathValue("connector_id")
+	if err := s.orch.Vault().Revoke(r.Context(), tenantID, connectorID); err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"connector_id": connectorID, "revoked": true})
+}
+
+func (s *Server) handleProbeConnector(w http.ResponseWriter, r *http.Request) {
+	tenantID := r.URL.Query().Get("tenant_id")
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	connectorID := r.PathValue("connector_id")
+	res, err := s.orch.Vault().Probe(r.Context(), tenantID, connectorID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func requireRole(w http.ResponseWriter, r *http.Request, allowed ...string) bool {
+	caller, ok := verifiedCallerFromContext(r.Context())
+	if !ok || caller.Role == "" {
+		return true
+	}
+	for _, role := range allowed {
+		if caller.Role == role {
+			return true
+		}
+	}
+	writeJSON(w, http.StatusForbidden, map[string]string{
+		"error": fmt.Sprintf("role %q is not permitted for %s %s", caller.Role, r.Method, r.URL.Path),
+	})
+	return false
 }
 
 type callerCtxKey struct{}
@@ -50,20 +339,37 @@ func verifiedCallerFromContext(ctx context.Context) (identity.CallerContext, boo
 	return c, ok
 }
 
-// withAuth enforces HMAC-SHA256 workload bearer tokens across all /v1/* (except /v1/keys)
-// and /mcp routes whenever DETENT_AUTH_SECRET is configured, storing the verified caller in r.Context().
-func withAuth(next http.Handler) http.Handler {
+// withAuth enforces scoped API keys (dt_live_...) or HMAC-SHA256 workload bearer tokens.
+// Whenever a dt_live_ key is presented, it is always verified and its role is attached to r.Context()
+// so RBAC isolation (403 Forbidden) works in both local and production modes.
+func withAuth(orch *coordinator.Orchestrator, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodOptions || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/v1/keys" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		authHeader := r.Header.Get("Authorization")
+		if orch != nil && strings.Contains(authHeader, "dt_live_") {
+			apiKey, err := orch.KeyStore().LookupBearer(r.Context(), authHeader)
+			if err != nil {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+				return
+			}
+			ctx := context.WithValue(r.Context(), callerCtxKey{}, identity.CallerContext{
+				TenantID:    apiKey.TenantID,
+				AgentID:     apiKey.KeyID,
+				PrincipalID: apiKey.Name,
+				Role:        apiKey.Role,
+			})
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
 		authSecret := os.Getenv("DETENT_AUTH_SECRET")
-		if authSecret == "" || r.Method == http.MethodOptions {
+		if authSecret == "" {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/v1/keys" {
-			next.ServeHTTP(w, r)
-			return
-		}
-		verified, err := identity.VerifyWorkloadToken(r.Header.Get("Authorization"), []byte(authSecret), time.Now().UTC())
+		verified, err := identity.VerifyWorkloadToken(authHeader, []byte(authSecret), time.Now().UTC())
 		if err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 			return
@@ -72,6 +378,7 @@ func withAuth(next http.Handler) http.Handler {
 			TenantID:    verified.TenantID,
 			AgentID:     verified.AgentID,
 			PrincipalID: verified.PrincipalID,
+			Role:        "admin",
 		})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -127,7 +434,7 @@ func withCORS(next http.Handler) http.Handler {
 		if originHeader != "" {
 			w.Header().Set("Access-Control-Allow-Origin", originHeader)
 		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
@@ -175,6 +482,9 @@ func (s *Server) handleGetPolicyParams(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCompensate(w http.ResponseWriter, r *http.Request) {
+	if !requireRole(w, r, "approve", "admin") {
+		return
+	}
 	id := r.PathValue("id")
 	var req struct {
 		Reason string `json:"reason"`
@@ -219,9 +529,23 @@ func (s *Server) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleListExecutions(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleListExecutions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	if limit <= 0 {
+		limit = 50
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"executions": s.orch.ListExecutions(50),
+		"executions": s.orch.ListExecutionsFiltered(coordinator.ListFilter{
+			State:  q.Get("state"),
+			Tool:   q.Get("tool"),
+			Tenant: q.Get("tenant_id"),
+			Limit:  limit,
+			Offset: offset,
+		}),
+		"limit":  limit,
+		"offset": offset,
 	})
 }
 
@@ -234,6 +558,9 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
+	if !requireRole(w, r, "execute", "admin") {
+		return
+	}
 	if s.orch == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "orchestrator not initialized"})
 		return
@@ -280,6 +607,9 @@ func (s *Server) handleGetExecution(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
+	if !requireRole(w, r, "approve", "admin") {
+		return
+	}
 	var cmd coordinator.ApprovalCommand
 	if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
@@ -298,6 +628,9 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdatePolicyParams(w http.ResponseWriter, r *http.Request) {
+	if !requireRole(w, r, "admin") {
+		return
+	}
 	policyID := r.PathValue("policy_id")
 	var req policy.ParamOverride
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

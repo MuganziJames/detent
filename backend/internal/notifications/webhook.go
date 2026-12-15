@@ -56,8 +56,25 @@ func VerifySignature(secret, body []byte, sigHeader string) bool {
 	return hmac.Equal([]byte(expected), []byte(sigHeader))
 }
 
-// Notify sends the event synchronously; callers can invoke it in a goroutine or from an outbox worker.
+// Notify delivers with up to 3 attempts and exponential backoff (1s, 2s) for transient failures.
 func (n *WebhookNotifier) Notify(ctx context.Context, ev Event) error {
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Duration(1<<(attempt-1)) * time.Second):
+			}
+		}
+		if err = n.notifyOnce(ctx, ev); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+func (n *WebhookNotifier) notifyOnce(ctx context.Context, ev Event) error {
 	if !n.Enabled() {
 		return nil
 	}

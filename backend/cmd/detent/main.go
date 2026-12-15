@@ -27,6 +27,7 @@ import (
 	"github.com/detent-dev/detent/internal/notifications"
 	"github.com/detent-dev/detent/internal/policy"
 	"github.com/detent-dev/detent/internal/proofs"
+	"github.com/detent-dev/detent/internal/vault"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -116,6 +117,7 @@ func main() {
 		orch.AttachPostgres(pool)
 		worker := outbox.NewWorker(orch.OutboxStore(), "detent-worker-1", 30*time.Second, 250*time.Millisecond, orch.HandleOutboxJob)
 		go worker.Start(ctx)
+		orch.StartApprovalSweeper(ctx)
 		log.Printf("started background outbox worker (FOR UPDATE SKIP LOCKED)")
 	}
 	if gateID := os.Getenv("DETENT_GATE_SIGNER_ID"); gateID != "" {
@@ -137,6 +139,18 @@ func main() {
 		log.Printf("loaded persistent separated Gate & Executor Ed25519 signing keys")
 	} else {
 		log.Printf("using ephemeral dev Ed25519 keys (run `detent keygen` to generate persistent keys for .env)")
+	}
+	vaultKey, vaultPersist, err := vault.LoadOrGenerateMasterKey("DETENT_VAULT_MASTER_KEY_B64")
+	if err != nil {
+		log.Fatalf("load vault master key: %v", err)
+	}
+	vaultStore, err := vault.NewStore(pool, vaultKey)
+	if err != nil {
+		log.Fatalf("init vault store: %v", err)
+	}
+	orch.SetVault(vaultStore)
+	if vaultPersist {
+		log.Printf("loaded persistent AES-256-GCM vault master key")
 	}
 
 	srv := &http.Server{
@@ -201,8 +215,11 @@ func runKeygenCLI() {
 	if err != nil {
 		log.Fatalf("generate executor key: %v", err)
 	}
+	vaultKey := make([]byte, 32)
+	_, _ = rand.Read(vaultKey)
 	fmt.Printf("DETENT_GATE_PRIVATE_KEY_B64=%s\n", base64.StdEncoding.EncodeToString(gatePriv.Seed()))
 	fmt.Printf("DETENT_EXEC_PRIVATE_KEY_B64=%s\n", base64.StdEncoding.EncodeToString(execPriv.Seed()))
+	fmt.Printf("DETENT_VAULT_MASTER_KEY_B64=%s\n", base64.StdEncoding.EncodeToString(vaultKey))
 }
 
 func loadDotEnv(path string) {

@@ -121,3 +121,37 @@ func (s *PGStore) Release(ctx context.Context, reservationID string) error {
 
 	return tx.Commit(ctx)
 }
+
+// BucketUsage describes live utilization of one rolling budget bucket.
+type BucketUsage struct {
+	TenantID      string    `json:"tenant_id"`
+	BucketKey     string    `json:"bucket_key"`
+	WindowStart   time.Time `json:"window_start"`
+	WindowEnd     time.Time `json:"window_end"`
+	LimitMinor    int64     `json:"limit_minor"`
+	ReservedMinor int64     `json:"reserved_minor"`
+}
+
+// ListBuckets returns the most recent budget buckets for the Console utilization meter.
+func (s *PGStore) ListBuckets(ctx context.Context, limit int) ([]BucketUsage, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT tenant_id, bucket_key, window_start, window_end, limit_minor, reserved_minor
+		FROM budget_buckets ORDER BY window_start DESC LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []BucketUsage{}
+	for rows.Next() {
+		var b BucketUsage
+		if err := rows.Scan(&b.TenantID, &b.BucketKey, &b.WindowStart, &b.WindowEnd, &b.LimitMinor, &b.ReservedMinor); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}

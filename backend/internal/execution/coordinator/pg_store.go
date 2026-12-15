@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"strconv"
+	"time"
 
 	"github.com/detent-dev/detent/internal/execution/idempotency"
 	"github.com/jackc/pgx/v5"
@@ -129,9 +132,10 @@ func (s *PGStore) Transition(ctx context.Context, executionID string, from, to S
 		UPDATE executions
 		SET state = $1,
 		    last_error = COALESCE($2, last_error),
+		    expires_at = CASE WHEN $1 = 'AWAITING_APPROVAL' THEN NOW() + ($5 || ' seconds')::interval ELSE expires_at END,
 		    updated_at = NOW()
 		WHERE execution_id = $3 AND state = $4
-	`, string(to), errPtr, executionID, string(from))
+	`, string(to), errPtr, executionID, string(from), strconv.Itoa(int(ApprovalTTL().Seconds())))
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolationCode && pgErr.ConstraintName == resourceLockIndexName {
@@ -143,7 +147,76 @@ func (s *PGStore) Transition(ctx context.Context, executionID string, from, to S
 	if tag.RowsAffected() == 0 {
 		return ErrStateConflict
 	}
+	_, _ = s.pool.Exec(ctx, `
+		INSERT INTO execution_events (execution_id, from_state, to_state, note)
+		VALUES ($1, $2, $3, $4)
+	`, executionID, string(from), string(to), errPtr)
 	return nil
+}
+
+// ApprovalTTL returns how long an escalation may wait (DETENT_APPROVAL_TTL_HOURS, default 24).
+func ApprovalTTL() time.Duration {
+	hours := 24
+	if raw := os.Getenv("DETENT_APPROVAL_TTL_HOURS"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			hours = n
+		}
+	}
+	return time.Duration(hours) * time.Hour
+}
+
+// ExpireApprovals denies escalations that waited past their TTL and returns how many expired.
+func (s *PGStore) ExpireApprovals(ctx context.Context) (int64, error) {
+	rows, err := s.pool.Query(ctx, `
+		UPDATE executions
+		SET state = 'DENIED', last_error = 'approval_expired', updated_at = NOW()
+		WHERE state = 'AWAITING_APPROVAL' AND expires_at IS NOT NULL AND expires_at < NOW()
+		RETURNING execution_id
+	`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var n int64
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err == nil {
+			n++
+			_, _ = s.pool.Exec(ctx, `
+				INSERT INTO execution_events (execution_id, from_state, to_state, note)
+				VALUES ($1, 'AWAITING_APPROVAL', 'DENIED', 'approval_expired')
+			`, id)
+		}
+	}
+	return n, rows.Err()
+}
+
+// ExecutionEvent is one recorded state transition.
+type ExecutionEvent struct {
+	FromState string    `json:"from_state"`
+	ToState   string    `json:"to_state"`
+	Note      string    `json:"note,omitempty"`
+	At        time.Time `json:"at"`
+}
+
+func (s *PGStore) ListEvents(ctx context.Context, executionID string) ([]ExecutionEvent, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT from_state, to_state, COALESCE(note, ''), created_at
+		FROM execution_events WHERE execution_id = $1 ORDER BY event_id
+	`, executionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ExecutionEvent{}
+	for rows.Next() {
+		var e ExecutionEvent
+		if err := rows.Scan(&e.FromState, &e.ToState, &e.Note, &e.At); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
 }
 
 func (s *PGStore) SetUpstreamRef(ctx context.Context, executionID, upstreamRef string) error {
@@ -178,19 +251,43 @@ func (s *PGStore) Get(ctx context.Context, executionID string) (*ExecutionRecord
 	return &r, nil
 }
 
+// ListFilter narrows and pages GET /v1/executions.
+type ListFilter struct {
+	State  string
+	Tool   string
+	Tenant string
+	Limit  int
+	Offset int
+}
+
 // List returns the most recent executions ordered newest-first from PostgreSQL.
 func (s *PGStore) List(ctx context.Context, limit int) ([]ExecutionRecord, error) {
+	return s.ListFiltered(ctx, ListFilter{Limit: limit})
+}
+
+func (s *PGStore) ListFiltered(ctx context.Context, f ListFilter) ([]ExecutionRecord, error) {
+	limit := f.Limit
 	if limit <= 0 {
 		limit = 50
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT execution_id, tenant_id, execution_context_id, agent_id, principal_id,
 		       tool_name, manifest_version, resource_key, idempotency_key, payload_digest,
 		       amount_minor, tokenized_input_json, upstream_ref, state, decision_receipt_id, outcome_receipt_id, last_error
 		FROM executions
+		WHERE ($1 = '' OR state = $1)
+		  AND ($2 = '' OR tool_name = $2)
+		  AND ($3 = '' OR tenant_id = $3)
 		ORDER BY created_at DESC
-		LIMIT $1
-	`, limit)
+		LIMIT $4 OFFSET $5
+	`, f.State, f.Tool, f.Tenant, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("list executions: %w", err)
 	}

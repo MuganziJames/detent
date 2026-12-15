@@ -13,16 +13,20 @@ import (
 
 	"github.com/detent-dev/detent/internal/connectors"
 	"github.com/detent-dev/detent/internal/proofs"
+	"github.com/detent-dev/detent/internal/vault"
 )
 
 var (
-	ErrDeterministicReject = errors.New("upstream deterministically rejected request")
-	ErrUncertainOutcome    = errors.New("upstream outcome uncertain (timeout or 5xx)")
-	ErrPreconditionFailed  = errors.New("upstream conditional lock failed (HTTP 412)")
+	ErrDeterministicReject   = errors.New("upstream deterministically rejected request")
+	ErrUncertainOutcome      = errors.New("upstream outcome uncertain (timeout or 5xx)")
+	ErrPreconditionFailed    = errors.New("upstream conditional lock failed (HTTP 412)")
+	ErrCredentialUnavailable = errors.New("upstream vault credential unavailable or revoked")
 )
 
 type Config struct {
 	BaseURL           string
+	ConnectorID       string
+	Vault             vault.Provider
 	StateURLTemplates map[string]string // source_id -> e.g. "/v1/invoices/{resource_id}"
 	ExecutePath       string            // e.g. "/v1/payouts"
 	ReconcileTemplate string            // e.g. "/v1/payouts/by-key/{idempotency_key}"
@@ -63,7 +67,9 @@ func (a *Adapter) FetchState(ctx context.Context, req connectors.FetchStateReque
 	if err != nil {
 		return connectors.FetchStateResponse{}, err
 	}
-	a.attachAuth(httpReq, req.TenantID)
+	if err := a.attachAuth(ctx, httpReq, req.TenantID); err != nil {
+		return connectors.FetchStateResponse{}, err
+	}
 
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
@@ -129,7 +135,9 @@ func (a *Adapter) Execute(ctx context.Context, req connectors.ExecuteRequest) (c
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set(a.cfg.IdempotencyHeader, req.IdempotencyKey)
 	httpReq.Header.Set("X-Detent-Execution-Id", req.ExecutionID)
-	a.attachAuth(httpReq, req.TenantID)
+	if err := a.attachAuth(ctx, httpReq, req.TenantID); err != nil {
+		return connectors.ExecuteResponse{}, err
+	}
 
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
@@ -176,7 +184,9 @@ func (a *Adapter) Reconcile(ctx context.Context, tenantID, idempotencyKey string
 	if err != nil {
 		return connectors.ReconcileResponse{}, err
 	}
-	a.attachAuth(httpReq, tenantID)
+	if err := a.attachAuth(ctx, httpReq, tenantID); err != nil {
+		return connectors.ReconcileResponse{}, err
+	}
 
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
@@ -226,7 +236,9 @@ func (a *Adapter) LockConditional(ctx context.Context, tenantID, path, expectedE
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("If-Match", expectedETag)
-	a.attachAuth(httpReq, tenantID)
+	if err := a.attachAuth(ctx, httpReq, tenantID); err != nil {
+		return "", err
+	}
 
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
@@ -251,11 +263,20 @@ func (a *Adapter) resolveURL(pathOrURL string) string {
 	return strings.TrimRight(a.cfg.BaseURL, "/") + "/" + strings.TrimLeft(pathOrURL, "/")
 }
 
-func (a *Adapter) attachAuth(req *http.Request, tenantID string) {
-	if a.cfg.BearerToken != "" {
-		req.Header.Set("Authorization", "Bearer "+a.cfg.BearerToken)
-	}
+func (a *Adapter) attachAuth(ctx context.Context, req *http.Request, tenantID string) error {
 	if tenantID != "" {
 		req.Header.Set("X-Detent-Tenant-Id", tenantID)
 	}
+	if a.cfg.Vault != nil && a.cfg.ConnectorID != "" {
+		cred, err := a.cfg.Vault.Resolve(ctx, tenantID, a.cfg.ConnectorID)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrCredentialUnavailable, err)
+		}
+		req.Header.Set(cred.HeaderName, cred.HeaderValue)
+		return nil
+	}
+	if a.cfg.BearerToken != "" {
+		req.Header.Set("Authorization", "Bearer "+a.cfg.BearerToken)
+	}
+	return nil
 }

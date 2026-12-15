@@ -1,15 +1,67 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ConsoleLayout } from '../components/ConsoleLayout';
 import { ActivityRow, Card, OfflineNotice, PageHeader, Stat, ghostBtn, primaryBtn } from '../components/ConsoleUI';
-import { executePayout } from '../lib/api';
-import { amountOf, money, plainStatus } from '../lib/plain';
+import { executeTool, getBudgets, type BudgetBucket, type ExecutionOutcome } from '../lib/api';
+import { amountOf, money, plainStatus, shortRef } from '../lib/plain';
 import { useExecutions } from '../lib/useExecutions';
+
+interface Preset {
+  label: string;
+  hint: string;
+  tool: 'payouts.disburse_invoice' | 'refunds.issue_refund';
+  invoice_id: string;
+  recipient: string;
+  amount_minor: number;
+  primary?: boolean;
+}
+
+const PRESETS: Preset[] = [
+  {
+    label: 'Safe $150 refund',
+    hint: 'Passes every check and can be reversed later',
+    tool: 'refunds.issue_refund',
+    invoice_id: 'inv_1001',
+    recipient: 'vendor_acme_01',
+    amount_minor: 15000,
+    primary: true,
+  },
+  {
+    label: 'Over-limit $1,200 payout',
+    hint: 'Above $500 limit, pauses for human approval',
+    tool: 'payouts.disburse_invoice',
+    invoice_id: 'inv_2002',
+    recipient: 'vendor_acme_01',
+    amount_minor: 120000,
+  },
+  {
+    label: 'Wrong vendor $300 payout',
+    hint: 'Blocked because payee does not match ERP',
+    tool: 'payouts.disburse_invoice',
+    invoice_id: 'inv_1001',
+    recipient: 'unknown_vendor_99',
+    amount_minor: 30000,
+  },
+  {
+    label: 'Missing invoice $200',
+    hint: 'Stopped safely when records cannot be verified',
+    tool: 'payouts.disburse_invoice',
+    invoice_id: 'inv_missing_999',
+    recipient: 'vendor_acme_01',
+    amount_minor: 20000,
+  },
+];
 
 export function ConsolePage() {
   const { items, offline, reload } = useExecutions();
+  const [buckets, setBuckets] = useState<BudgetBucket[]>([]);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [lastRun, setLastRun] = useState<ExecutionOutcome | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    getBudgets().then(setBuckets).catch(() => {});
+  }, [items.length]);
 
   const paid = items.filter((e) => e.state === 'COMMITTED');
   const waiting = items.filter((e) => e.state === 'AWAITING_APPROVAL');
@@ -18,31 +70,38 @@ export function ConsolePage() {
     .filter((e) => e.state !== 'COMMITTED')
     .reduce((sum, e) => sum + (amountOf(e) ?? 0), 0);
 
-  async function tryPayment(cents: number, invoice: string) {
+  async function runPreset(p: Preset) {
     setBusy(true);
-    setMsg('');
+    setErrorMsg('');
     try {
-      const res = await executePayout({
-        invoice_id: invoice,
-        recipient: 'vendor_acme_01',
-        amount_minor: cents,
-        idempotency_key: `ui_${Date.now()}`,
+      const res = await executeTool({
+        tool: p.tool,
+        invoice_id: p.invoice_id,
+        recipient: p.recipient,
+        amount_minor: p.amount_minor,
+        idempotency_key: `play_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       });
-      setMsg(`Test payment: ${plainStatus(res).label}. ${plainStatus(res).detail}`);
+      setLastRun(res);
       await reload();
-    } catch {
-      setMsg('Could not run the test payment. Please check the service is running.');
+      getBudgets().then(setBuckets).catch(() => {});
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not reach the Detent service.');
     } finally {
       setBusy(false);
     }
   }
+
+  const primaryBucket = buckets[0];
+  const usedDollars = primaryBucket ? primaryBucket.reserved_minor / 100 : 0;
+  const limitDollars = primaryBucket ? primaryBucket.limit_minor / 100 : 50000;
+  const pct = limitDollars > 0 ? Math.min(100, Math.round((usedDollars / limitDollars) * 100)) : 0;
 
   return (
     <ConsoleLayout>
       <div className="flex flex-col gap-gutter-lg">
         <PageHeader
           title="Welcome back"
-          subtitle="Here is what your AI assistants have been doing with money today, and what needs you."
+          subtitle="See what your AI assistants requested today, test safety rules live, and review anything waiting on you."
         />
         {offline && <OfflineNotice />}
 
@@ -62,8 +121,33 @@ export function ConsolePage() {
           <Stat label="PAYMENTS CHECKED" value={items.length} hint="All requests from your AI" />
           <Stat label="PAID" value={paid.length} hint="Passed every safety check" />
           <Stat label="NEEDS APPROVAL" value={waiting.length} hint="Waiting for a person" />
-          <Stat label="STOPPED" value={stopped.length} hint={protectedTotal > 0 ? `${money(protectedTotal)} held back` : 'Blocked by a rule'} />
+          <Stat
+            label="STOPPED"
+            value={stopped.length}
+            hint={protectedTotal > 0 ? `${money(protectedTotal)} held back` : 'Blocked by a rule'}
+          />
         </div>
+
+        {/* Monthly Spending Cap Meter */}
+        <Card className="flex flex-col gap-gutter-sm">
+          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 className="font-title text-title-md text-on-surface">Monthly vendor spending limit</h2>
+              <p className="font-body text-body-sm text-on-surface-variant">
+                Tracked atomically across all AI agents so concurrent requests never overshoot your cap.
+              </p>
+            </div>
+            <span className="font-title text-title-md text-on-surface tabular-nums">
+              {money(usedDollars)} / {money(limitDollars)} ({pct}%)
+            </span>
+          </div>
+          <div className="h-2.5 rounded-full bg-surface-container overflow-hidden">
+            <div
+              className={`h-full transition-all ${pct > 85 ? 'bg-error' : pct > 60 ? 'bg-warning' : 'bg-success'}`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        </Card>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-md">
           <Card className="lg:col-span-2">
@@ -75,7 +159,7 @@ export function ConsolePage() {
             </div>
             {items.length === 0 ? (
               <p className="font-body text-body-sm text-on-surface-variant py-gutter-md">
-                Nothing yet. Try a test payment to see how Detent protects you.
+                Nothing yet. Pick a preset on the right to see Detent evaluate a live request.
               </p>
             ) : (
               items.slice(0, 6).map((e) => <ActivityRow key={e.execution_id} e={e} />)
@@ -83,21 +167,44 @@ export function ConsolePage() {
           </Card>
 
           <Card className="flex flex-col gap-gutter-sm">
-            <h2 className="font-title text-title-md text-on-surface">Try it out</h2>
+            <h2 className="font-title text-title-md text-on-surface">Interactive playground</h2>
             <p className="font-body text-body-sm text-on-surface-variant">
-              Send a pretend payment to see what happens. No real money moves.
+              Trigger a realistic AI request against your live Detent engine. No real money moves.
             </p>
-            <button type="button" disabled={busy} onClick={() => tryPayment(40000, 'inv_1001')} className={primaryBtn}>
-              Pay a $400 invoice
-            </button>
-            <button type="button" disabled={busy} onClick={() => tryPayment(120000, 'inv_2002')} className={ghostBtn}>
-              Pay a $1,200 invoice
-            </button>
-            {msg && <p className="font-body text-body-sm text-on-surface">{msg}</p>}
+            <div className="flex flex-col gap-gutter-xs">
+              {PRESETS.map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => runPreset(p)}
+                  className={`${p.primary ? primaryBtn : ghostBtn} text-left flex flex-col`}
+                >
+                  <span>{p.label}</span>
+                  <span className={`font-body text-body-sm font-normal ${p.primary ? 'text-on-primary/80' : 'text-on-surface-variant'}`}>
+                    {p.hint}
+                  </span>
+                </button>
+              ))}
+            </div>
+            {errorMsg && <p className="font-body text-body-sm text-error">{errorMsg}</p>}
+            {lastRun && (
+              <div className="p-gutter-sm rounded bg-surface border border-outline-variant flex flex-col gap-1">
+                <p className="font-title text-title-sm text-on-surface">
+                  {shortRef(lastRun.execution_id)}: {plainStatus(lastRun).label}
+                </p>
+                <p className="font-body text-body-sm text-on-surface-variant">{plainStatus(lastRun).detail}</p>
+                <Link
+                  to={lastRun.state === 'AWAITING_APPROVAL' ? '/console/approvals' : '/console/activity'}
+                  className="font-label text-label-sm text-primary pt-1"
+                >
+                  {lastRun.state === 'AWAITING_APPROVAL' ? 'Go to Approvals ->' : 'Inspect proof in Activity ->'}
+                </Link>
+              </div>
+            )}
           </Card>
         </div>
       </div>
     </ConsoleLayout>
   );
 }
-

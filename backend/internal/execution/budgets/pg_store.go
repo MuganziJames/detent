@@ -2,8 +2,11 @@ package budgets
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -70,7 +73,22 @@ func (s *PGStore) Commit(ctx context.Context, reservationID string) error {
 	return err
 }
 
-// Release frees a reservation ONLY on deterministic rejection (never on UNKNOWN_OUTCOME).
+// GetReserved reads the current reserved_minor for a tenant bucket window directly from PostgreSQL.
+func (s *PGStore) GetReserved(ctx context.Context, tenantID, bucketKey string, windowStart time.Time) (int64, error) {
+	var reserved int64
+	err := s.pool.QueryRow(ctx, `
+		SELECT reserved_minor
+		FROM budget_buckets
+		WHERE tenant_id = $1 AND bucket_key = $2 AND window_start = $3
+	`, tenantID, bucketKey, windowStart).Scan(&reserved)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return reserved, err
+}
+
+// Release frees a reservation on deterministic rejection (RESERVED) or compensation (COMMITTED),
+// never on UNKNOWN_OUTCOME.
 func (s *PGStore) Release(ctx context.Context, reservationID string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -84,7 +102,7 @@ func (s *PGStore) Release(ctx context.Context, reservationID string) error {
 	err = tx.QueryRow(ctx, `
 		UPDATE budget_reservations
 		SET status = 'RELEASED', updated_at = NOW()
-		WHERE reservation_id = $1 AND status = 'RESERVED'
+		WHERE reservation_id = $1 AND status IN ('RESERVED', 'COMMITTED')
 		RETURNING tenant_id, bucket_key, window_start, amount_minor
 	`, reservationID).Scan(&tenantID, &bucketKey, &windowStart, &amountMinor)
 	if err != nil {

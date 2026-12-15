@@ -4,7 +4,7 @@ const TOPOLOGIES = [
   {
     name: 'Managed Cloud Proxy',
     isolation: 'Dedicated tenant keys',
-    latency: '<25ms regional POPs',
+    latency: 'Measured per region via OpenTelemetry',
     setup: 'Under 1 hour via MCP URL',
     bestFor: 'Fast-moving fintechs and SaaS teams',
   },

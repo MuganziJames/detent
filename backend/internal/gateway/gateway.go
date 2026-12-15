@@ -1,11 +1,13 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/detent-dev/detent/internal/approvals"
@@ -41,8 +43,15 @@ func NewHandler(orch *coordinator.Orchestrator) http.Handler {
 	return withRecover(withCORS(withAuth(withBodyLimit(1<<20, mux))))
 }
 
+type callerCtxKey struct{}
+
+func verifiedCallerFromContext(ctx context.Context) (identity.CallerContext, bool) {
+	c, ok := ctx.Value(callerCtxKey{}).(identity.CallerContext)
+	return c, ok
+}
+
 // withAuth enforces HMAC-SHA256 workload bearer tokens across all /v1/* (except /v1/keys)
-// and /mcp routes whenever DETENT_AUTH_SECRET is configured.
+// and /mcp routes whenever DETENT_AUTH_SECRET is configured, storing the verified caller in r.Context().
 func withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authSecret := os.Getenv("DETENT_AUTH_SECRET")
@@ -54,11 +63,17 @@ func withAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if _, err := identity.VerifyWorkloadToken(r.Header.Get("Authorization"), []byte(authSecret), time.Now().UTC()); err != nil {
+		verified, err := identity.VerifyWorkloadToken(r.Header.Get("Authorization"), []byte(authSecret), time.Now().UTC())
+		if err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 			return
 		}
-		next.ServeHTTP(w, r)
+		ctx := context.WithValue(r.Context(), callerCtxKey{}, identity.CallerContext{
+			TenantID:    verified.TenantID,
+			AgentID:     verified.AgentID,
+			PrincipalID: verified.PrincipalID,
+		})
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -97,7 +112,21 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		allowed := strings.TrimSpace(os.Getenv("DETENT_CORS_ORIGINS"))
+		originHeader := "*"
+		if allowed != "" && allowed != "*" {
+			reqOrigin := r.Header.Get("Origin")
+			originHeader = ""
+			for _, candidate := range strings.Split(allowed, ",") {
+				if strings.TrimSpace(candidate) == reqOrigin {
+					originHeader = reqOrigin
+					break
+				}
+			}
+		}
+		if originHeader != "" {
+			w.Header().Set("Access-Control-Allow-Origin", originHeader)
+		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Idempotency-Key")
 		if r.Method == http.MethodOptions {
@@ -217,12 +246,7 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 	if cmd.IdempotencyKey == "" {
 		cmd.IdempotencyKey = r.Header.Get("Idempotency-Key")
 	}
-	if authSecret := os.Getenv("DETENT_AUTH_SECRET"); authSecret != "" {
-		verified, err := identity.VerifyWorkloadToken(r.Header.Get("Authorization"), []byte(authSecret), time.Now().UTC())
-		if err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
-			return
-		}
+	if verified, ok := verifiedCallerFromContext(r.Context()); ok {
 		cmd.Caller.TenantID = verified.TenantID
 		cmd.Caller.AgentID = verified.AgentID
 		cmd.Caller.PrincipalID = verified.PrincipalID
@@ -350,12 +374,16 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 				idemKey = k
 			}
 		}
+		caller := identity.CallerContext{
+			TenantID:    "default",
+			AgentID:     "mcp_agent",
+			PrincipalID: "mcp_principal",
+		}
+		if verified, ok := verifiedCallerFromContext(r.Context()); ok {
+			caller = verified
+		}
 		out, err := s.orch.Execute(r.Context(), coordinator.ExecuteCommand{
-			Caller: identity.CallerContext{
-				TenantID:    "default",
-				AgentID:     "mcp_agent",
-				PrincipalID: "mcp_principal",
-			},
+			Caller:         caller,
 			Tool:           name,
 			IdempotencyKey: idemKey,
 			Input:          args,

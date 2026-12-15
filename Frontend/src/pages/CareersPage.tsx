@@ -106,7 +106,7 @@ export function CareersPage() {
           <div className="lg:col-span-5">
             <img
               src="/images/team_collaboration.jpg"
-              alt="Modern glass conference room in New York overlooking the skyline"
+              alt="Engineering workspace and collaboration room"
               loading="lazy"
               decoding="async"
               className="w-full h-44 sm:h-64 lg:h-80 object-cover rounded-md md:rounded-lg border border-outline-variant"

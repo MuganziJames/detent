@@ -443,20 +443,20 @@ rules:
   {
     slug: 'injection-firewall',
     group: 'Verify',
-    title: 'Prompt-injection firewall',
-    description: 'Catch hidden instructions in tickets, emails and PDFs.',
+    title: 'Field-level provenance',
+    description: 'Verify critical arguments against trusted system-of-record state.',
     blocks: [
       {
         type: 'p',
-        text: 'Agents often read untrusted text such as support tickets, invoices and emails. An attacker can hide instructions in that text. Detent scans the context attached to a tool call with a small classifier that runs on the same host as the proxy.',
+        text: 'Agents often read untrusted text such as support tickets, invoices, and emails. Even if an attacker tricks a model into altering a payout recipient or amount, Detent verifies every critical argument deterministically against fresh system-of-record fields before execution.',
       },
-      { type: 'h2', id: 'how', text: 'How scanning works' },
+      { type: 'h2', id: 'how', text: 'How provenance verification works' },
       {
         type: 'list',
         items: [
           'All policy and provenance checks run in-process inside your VPC. Customer data is never sent to an external model.',
-          'It runs in parallel with policy evaluation and adds roughly 9ms.',
-          'It returns a score between 0 and 1. Your rule decides what score blocks a call.',
+          'Sensitive identifiers (such as vendor accounts or emails) are compared using consistently keyed-HMAC tokens so raw PII never appears in receipts.',
+          'If a required system-of-record source is stale or missing, Detent fails closed with REFUSE.',
         ],
       },
       { type: 'h2', id: 'configure-rule', text: 'Add the rule' },
@@ -464,20 +464,22 @@ rules:
         type: 'code',
         tabs: [
           {
-            label: 'policies/refunds.yaml',
+            label: 'policies/payout-control.yaml',
             lang: 'yaml',
             code: `rules:
-  - id: semantic_injection_block
-    provenance_check: "recipient_hmac == state.erp_invoices.verified_vendor_hmac"
-    threshold: 0.88
-    verdict: BLOCK`,
+  - id: cross_system_and_provenance_check
+    expr: >
+      state.erp_invoices.status == "approved" &&
+      input.recipient_hmac == state.erp_invoices.verified_vendor_hmac &&
+      input.amount_minor <= state.erp_invoices.payable_balance_minor
+    on_fail: DENY`,
           },
         ],
       },
-      { type: 'h2', id: 'tuning', text: 'Tuning the threshold' },
+      { type: 'h2', id: 'tuning', text: 'Rolling out safely' },
       {
         type: 'p',
-        text: 'Start in shadow mode, run `detent sim` on a week of traffic, and look at the calls the rule would have blocked. Raise the threshold if too many normal calls are flagged, and lower it if known attacks slip through.',
+        text: 'Start in shadow mode to observe every provenance check against live traffic without blocking calls, then switch to enforce mode once your manifests and state freshness windows are validated.',
       },
       {
         type: 'callout',

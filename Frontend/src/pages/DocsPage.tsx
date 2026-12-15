@@ -282,6 +282,23 @@ function DocsView({ page }: { page: DocPage }) {
               <p className="font-body text-body-lg text-on-surface-variant">{page.description}</p>
             </div>
 
+             {page.slug === 'introduction' && (
+              <section className="my-8 p-6 md:p-8 rounded-lg border border-tertiary/30 bg-tertiary-container">
+                <h2 className="font-headline text-title-lg text-on-tertiary-container">Follow a request through Detent</h2>
+                <ol className="grid sm:grid-cols-2 gap-5 mt-6">
+                  {[
+                    ['Request', 'An agent proposes an action.'],
+                    ['Verify', 'Read fresh records and evaluate the policy.'],
+                    ['Review', 'A person reviews actions above the approval limit.'],
+                    ['Execute and prove', 'Re-check state, reserve the resource, and sign the outcome.'],
+                  ].map(([title, text]) => <li key={title}><strong>{title}</strong><p className="mt-1 text-body-sm">{text}</p></li>)}
+                </ol>
+                <div className="flex flex-wrap gap-5 mt-6">
+                  <Link className="underline font-title" to="/docs/quickstart">Run your first request ?</Link>
+                  <Link className="underline font-title" to="/docs/approvals-rollback">Understand approvals ?</Link>
+                </div>
+              </section>
+            )}
             {page.blocks.map((block, i) => renderBlock(block, i))}
 
             {/* Prev / next */}

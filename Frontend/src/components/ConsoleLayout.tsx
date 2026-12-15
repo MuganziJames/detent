@@ -42,7 +42,7 @@ export function ConsoleLayout({ children }: { children: ReactNode }) {
                   className={({ isActive }) =>
                     `flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded font-label text-label-md transition-colors duration-state-change ${
                       isActive
-                        ? 'bg-primary text-on-primary'
+                        ? 'bg-tertiary-container text-on-tertiary-container'
                         : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low'
                     }`
                   }
@@ -84,15 +84,15 @@ export function ConsoleLayout({ children }: { children: ReactNode }) {
 
       {/* Fluid Main Workspace */}
       <main className="flex-1 min-w-0 p-gutter-md md:p-gutter-lg pb-24 md:pb-gutter-lg">
-        <div className="max-w-6xl mx-auto">{children}</div>
+        <div className="w-full max-w-[1440px] mx-auto">{children}</div>
       </main>
 
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile console navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-container-lowest border-t border-outline-variant grid grid-cols-5"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-container-lowest border-t border-outline-variant flex overflow-x-auto"
       >
-        {CONSOLE_NAV.slice(0, 5).map((item) => {
+        {CONSOLE_NAV.map((item) => {
           const Icon = item.icon;
           return (
             <NavLink
@@ -100,7 +100,7 @@ export function ConsoleLayout({ children }: { children: ReactNode }) {
               to={item.to}
               end={item.end}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center py-gutter-sm gap-0.5 font-label text-label-sm ${
+                `min-w-20 flex-1 flex flex-col items-center justify-center py-3 gap-0.5 font-label text-label-sm ${
                   isActive ? 'text-primary' : 'text-on-surface-variant'
                 }`
               }

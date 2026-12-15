@@ -49,6 +49,8 @@ type ExecuteCommand struct {
 }
 
 type ExecuteOutcome struct {
+	AgentID         string                `json:"agent_id,omitempty"`
+	PrincipalID     string                `json:"principal_id,omitempty"`
 	Input           json.RawMessage       `json:"input,omitempty"`
 	ExpiresAt       *time.Time            `json:"expires_at,omitempty"`
 	ApprovalReason  string                `json:"approval_reason,omitempty"`
@@ -1054,6 +1056,8 @@ func (o *Orchestrator) ListExecutionsFiltered(f ListFilter) []ExecuteOutcome {
 					item.ExpiresAt = rec.ExpiresAt
 					item.Input = rec.TokenizedInputJSON
 				}
+				item.AgentID = rec.AgentID
+				item.PrincipalID = rec.PrincipalID
 				item.ApprovalReason = rec.ApprovalReason
 				// Merge in-memory verdict/reason codes if present from current process.
 				o.mu.Lock()
@@ -1299,6 +1303,8 @@ func (o *Orchestrator) finishOutcome(
 		OutcomeReceipt:  out,
 	}
 	o.mu.Lock()
+	res.AgentID = entry.rec.AgentID
+	res.PrincipalID = entry.rec.PrincipalID
 	res.ApprovalReason = entry.rec.ApprovalReason
 	if st == StateAwaitingApproval {
 		res.ExpiresAt = entry.rec.ExpiresAt

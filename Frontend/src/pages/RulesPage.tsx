@@ -94,7 +94,7 @@ export function RulesPage() {
 
   return (
     <ConsoleLayout>
-      <div className="flex flex-col gap-gutter-lg">
+      <div className="flex flex-col gap-10">
         <PageHeader
           title="Safety rules"
           subtitle="Decide how much freedom your AI assistants have, and test any scenario live before saving."

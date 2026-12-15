@@ -10,10 +10,10 @@
   --color-on-secondary: #FFFFFF;
   --color-secondary-container: #F3F4F6;
   --color-on-secondary-container: #111315;
-  --color-tertiary: #4B5563;
+  --color-tertiary: #087F78;
   --color-on-tertiary: #FFFFFF;
-  --color-tertiary-container: #E5E7EB;
-  --color-on-tertiary-container: #111315;
+  --color-tertiary-container: #DDF3EE;
+  --color-on-tertiary-container: #104D48;
   --color-error: #B91C1C;
   --color-on-error: #FFFFFF;
   --color-error-container: #FEE2E2;
@@ -58,7 +58,7 @@
   --spacing-gutter-md: 16px;
   --spacing-gutter-lg: 24px;
   --spacing-gutter-xl: 32px;
-  --spacing-section: 40px;
+  --spacing-section: 88px;
   --spacing-page-margin: 24px;
 
   /* Font Families */
@@ -203,4 +203,11 @@
   .animate-detent-marquee {
     animation: none;
   }
+}
+
+/* Shared interaction feedback and room for page sections. */
+:focus-visible { outline: 3px solid var(--color-tertiary); outline-offset: 4px; }
+button:disabled { cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
 }

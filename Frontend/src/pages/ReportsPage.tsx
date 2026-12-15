@@ -26,7 +26,7 @@ export function ReportsPage() {
 
   return (
     <ConsoleLayout>
-      <div className="flex flex-col gap-gutter-lg">
+      <div className="flex flex-col gap-10">
         <PageHeader
           title="Reports"
           subtitle="A summary you can share with finance, leadership, and external auditors."

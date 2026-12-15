@@ -12,6 +12,8 @@ export interface SignedReceipt {
 }
 
 export interface ExecutionOutcome {
+ agent_id?: string;
+ principal_id?: string;
   input?: Record<string, unknown>;
   expires_at?: string;
   approval_reason?: string;

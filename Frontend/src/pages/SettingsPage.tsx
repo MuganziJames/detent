@@ -42,7 +42,7 @@ export function SettingsPage() {
 
   return (
     <ConsoleLayout>
-      <div className="flex flex-col gap-gutter-lg">
+      <div className="flex flex-col gap-10">
         <PageHeader title="Settings" subtitle="Manage your workspace, notifications, and scoped access keys for your AI assistants." />
 
         <Card className="flex flex-col gap-gutter-md">

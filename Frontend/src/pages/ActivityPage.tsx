@@ -1,3 +1,4 @@
+import { Link, useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { ConsoleLayout } from '../components/ConsoleLayout';
 import { ActivityRow, Card, Empty, OfflineNotice, PageHeader, ghostBtn, primaryBtn } from '../components/ConsoleUI';
@@ -37,6 +38,7 @@ const STATE_LABELS: Record<string, string> = {
 };
 
 export function ActivityPage() {
+ const [searchParams] = useSearchParams();
   const { items, offline, reload } = useExecutions();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all');
   const [open, setOpen] = useState<ExecutionOutcome | null>(null);
@@ -44,6 +46,11 @@ export function ActivityPage() {
   const [verifyRes, setVerifyRes] = useState<VerifyReceiptResponse | null>(null);
   const [actionMsg, setActionMsg] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+ const requested=items.find((item) => item.execution_id===searchParams.get("execution"));
+ if(requested) setOpen(requested);
+ }, [items, searchParams]);
 
   const shown = items.filter((e) => filter === 'all' || plainStatus(e).tone === filter);
 
@@ -92,12 +99,13 @@ export function ActivityPage() {
 
   return (
     <ConsoleLayout>
-      <div className="flex flex-col gap-gutter-lg">
+      <div className="flex flex-col gap-10">
         <PageHeader
           title="Activity"
           subtitle="Every payment your AI requested, step-by-step history, one-click reversals, and live cryptographic proof verification."
         />
         {offline && <OfflineNotice />}
+ {open?.state === "AWAITING_APPROVAL" && <Link className={primaryBtn} to={"/console/approvals?execution=" + encodeURIComponent(open.execution_id)}>Review this request</Link>}
 
         <div className="flex flex-wrap gap-gutter-sm">
           {FILTERS.map((f) => (
@@ -137,6 +145,7 @@ export function ActivityPage() {
                   )}
                   <p className="font-title text-title-sm text-on-surface">{plainStatus(open).label}</p>
                   <p className="font-body text-body-sm text-on-surface-variant">{plainStatus(open).detail}</p>
+                  <p className="font-body text-body-sm">Requested by {open.agent_id || "Unknown agent"} on behalf of {open.principal_id || "Unknown principal"}</p>
                   <p className="font-body text-body-sm text-on-surface">Why: {plainReason(open.reason_codes)}</p>
                 </div>
 

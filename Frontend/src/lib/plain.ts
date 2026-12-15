@@ -32,7 +32,7 @@ export function plainReason(codes?: string[]): string {
   if (c.includes('bounded_autonomy_ceiling')) return 'The amount is above your automatic approval limit.';
   if (c.includes('stale')) return 'Our data about this payment was out of date, so we stopped to be safe.';
   if (c.includes('cross_system')) return 'The invoice details did not match your records.';
-  if (c.includes('vendor_30d')) return 'This vendor reached the 30 day spending limit.';
+  if (c.includes('vendor_30d')) return 'The monthly spending limit was reached.';
   return 'It did not pass one of your safety rules.';
 }
 

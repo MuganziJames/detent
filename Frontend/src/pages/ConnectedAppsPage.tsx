@@ -87,7 +87,7 @@ export function ConnectedAppsPage() {
 
   return (
     <ConsoleLayout>
-      <div className="flex flex-col gap-gutter-lg">
+      <div className="flex flex-col gap-10">
         <PageHeader
           title="Connected apps"
           subtitle="Store your payment and finance API keys inside Detent's encrypted vault. Your AI agents never see or hold these secrets."

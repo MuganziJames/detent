@@ -454,7 +454,7 @@ function PayoutTrace() {
         {payoutTrace.map(([label], i) => (
           <li key={label}><button type="button" aria-current={i === step ? 'step' : undefined}
             onClick={() => { setStep(i); setPlaying(false); }}
-            className={'w-full h-full border-t-2 pt-2 text-xs ' + (i === step ? 'border-primary font-bold' : 'border-outline-variant')}>
+            className={'w-full h-full border-t-2 pt-2 text-xs ' + (i === step ? 'border-tertiary text-tertiary font-bold' : 'border-outline-variant')}>
             {label}</button></li>
         ))}
       </ol>
@@ -518,7 +518,7 @@ export function HomePage() {
           <div className="w-full sm:w-auto flex flex-col sm:flex-row items-center justify-center gap-gutter-sm md:gap-gutter-md pt-gutter-sm">
             <Link
               to="/signup"
-              className="w-full sm:w-auto inline-flex items-center justify-center px-gutter-xl py-gutter-md rounded bg-primary text-on-primary hover:bg-primary-container font-label text-label-lg transition-colors duration-state-change ease-state-change shadow-sm"
+              className="w-full sm:w-auto inline-flex items-center justify-center px-gutter-xl py-gutter-md rounded bg-tertiary text-on-tertiary hover:bg-on-tertiary-container font-label text-label-lg transition-colors duration-state-change ease-state-change shadow-sm"
             >
               Request Access
             </Link>

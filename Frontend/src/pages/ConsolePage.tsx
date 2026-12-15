@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ConsoleLayout } from '../components/ConsoleLayout';
 import { ActivityRow, Card, OfflineNotice, PageHeader, Stat, ghostBtn, primaryBtn } from '../components/ConsoleUI';
 import { executeTool, getBudgets, type BudgetBucket, type ExecutionOutcome } from '../lib/api';
@@ -53,6 +53,7 @@ const PRESETS: Preset[] = [
 ];
 
 export function ConsolePage() {
+  const navigate = useNavigate();
   const { items, offline, reload } = useExecutions();
   const [buckets, setBuckets] = useState<BudgetBucket[]>([]);
   const [busy, setBusy] = useState(false);
@@ -98,7 +99,7 @@ export function ConsolePage() {
 
   return (
     <ConsoleLayout>
-      <div className="flex flex-col gap-gutter-lg">
+      <div className="flex flex-col gap-10">
         <PageHeader
           title="Welcome back"
           subtitle="See what your AI assistants requested today, test safety rules live, and review anything waiting on you."
@@ -120,7 +121,7 @@ export function ConsolePage() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md">
           <Stat label="PAYMENTS CHECKED" value={items.length} hint="All requests from your AI" />
           <Stat label="PAID" value={paid.length} hint="Passed every safety check" />
-          <Stat label="NEEDS APPROVAL" value={waiting.length} hint="Waiting for a person" />
+          <Link to="/console/approvals" className="rounded-lg hover:ring-2 hover:ring-tertiary"><Stat label="NEEDS APPROVAL" value={waiting.length} hint="Open the review queue" /></Link>
           <Stat
             label="STOPPED"
             value={stopped.length}
@@ -162,14 +163,14 @@ export function ConsolePage() {
                 Nothing yet. Pick a preset on the right to see Detent evaluate a live request.
               </p>
             ) : (
-              items.slice(0, 6).map((e) => <ActivityRow key={e.execution_id} e={e} />)
+              items.slice(0, 6).map((e) => <ActivityRow key={e.execution_id} e={e} onClick={() => navigate(e.state === "AWAITING_APPROVAL" ? "/console/approvals?execution=" + encodeURIComponent(e.execution_id) : "/console/activity?execution=" + encodeURIComponent(e.execution_id))} />)
             )}
           </Card>
 
           <Card className="flex flex-col gap-gutter-sm">
             <h2 className="font-title text-title-md text-on-surface">Interactive playground</h2>
             <p className="font-body text-body-sm text-on-surface-variant">
-              Trigger a realistic AI request against your live Detent engine. No real money moves.
+              These presets send requests to your connected backend. Use a reference-mode backend for demonstrations.
             </p>
             <div className="flex flex-col gap-gutter-xs">
               {PRESETS.map((p) => (
@@ -195,7 +196,7 @@ export function ConsolePage() {
                 </p>
                 <p className="font-body text-body-sm text-on-surface-variant">{plainStatus(lastRun).detail}</p>
                 <Link
-                  to={lastRun.state === 'AWAITING_APPROVAL' ? '/console/approvals' : '/console/activity'}
+                  to={lastRun.state === 'AWAITING_APPROVAL' ? '/console/approvals?execution=' + encodeURIComponent(lastRun.execution_id) : '/console/activity?execution=' + encodeURIComponent(lastRun.execution_id)}
                   className="font-label text-label-sm text-primary pt-1"
                 >
                   {lastRun.state === 'AWAITING_APPROVAL' ? 'Go to Approvals ->' : 'Inspect proof in Activity ->'}

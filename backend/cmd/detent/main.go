@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/detent-dev/detent/internal/connectors/httpadapter"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -97,16 +99,61 @@ func main() {
 		log.Printf("DATABASE_URL not set; running with in-memory dev stores")
 	}
 
-	adapter := reference.NewAdapter(hmacSecret)
+	vaultKey, vaultPersist, err := vault.LoadOrGenerateMasterKey("DETENT_VAULT_MASTER_KEY_B64")
+	if err != nil {
+		log.Fatalf("load vault master key: %v", err)
+	}
+	vaultStore, err := vault.NewStore(pool, vaultKey)
+	if err != nil {
+		log.Fatalf("init vault store: %v", err)
+	}
+	mode := os.Getenv("DETENT_CONNECTOR_MODE")
+	var adapter connectors.Adapter
+	switch mode {
+	case "", "reference":
+		adapter = reference.NewAdapter(hmacSecret)
+	case "http":
+		baseURL := os.Getenv("DETENT_HTTP_BASE_URL")
+		u, err := url.Parse(baseURL)
+		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+			log.Fatal("DETENT_HTTP_BASE_URL must be an HTTP(S) URL")
+		}
+		setting := func(name, fallback string) string {
+			if v := os.Getenv(name); v != "" {
+				return v
+			}
+			return fallback
+		}
+		adapter = httpadapter.New(httpadapter.Config{
+			BaseURL:     baseURL,
+			ConnectorID: setting("DETENT_HTTP_CONNECTOR_ID", manifest.Adapter),
+			Vault:       vaultStore,
+			Client:      &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+			StateURLTemplates: map[string]string{
+				"erp_invoices": setting("DETENT_HTTP_INVOICE_PATH", "/v1/invoices/{resource_id}"),
+				"crm_accounts": setting("DETENT_HTTP_ACCOUNT_PATH", "/v1/accounts/{resource_id}"),
+			},
+			LockTemplate:      setting("DETENT_HTTP_LOCK_PATH", "/v1/invoices/{resource_id}/lock"),
+			UnlockTemplate:    setting("DETENT_HTTP_UNLOCK_PATH", "/v1/invoices/{resource_id}/unlock"),
+			ExecutePath:       setting("DETENT_HTTP_EXECUTE_PATH", "/v1/payouts"),
+			ReconcileTemplate: setting("DETENT_HTTP_RECONCILE_PATH", "/v1/payouts/by-key/{idempotency_key}"),
+			IdempotencyHeader: manifest.ExecutionCapabilities.Idempotency.Header,
+			Capabilities:      manifest.ExecutionCapabilities,
+		})
+	default:
+		log.Fatalf("unknown DETENT_CONNECTOR_MODE %q", mode)
+	}
 	orch, err := coordinator.NewOrchestrator(manifest, pol, paramStore, adapter, hmacSecret)
 	if err != nil {
 		log.Fatalf("init orchestrator: %v", err)
 	}
 	// Register additional built-in workflows when present in manifests/.
-	if refundManifest, err := connectors.LoadManifestFile(filepath.Join("manifests", "refunds-issue.yaml")); err == nil {
-		if refundPol, err := policy.LoadPolicyFile(filepath.Join("manifests", "refund-control.yaml")); err == nil {
-			orch.RegisterTool(refundManifest, refundPol)
-			log.Printf("registered additional workflow tool=%s policy=%s (reversibility=%s)", refundManifest.Tool, refundPol.PolicyID, refundManifest.Reversibility)
+	if mode != "http" {
+		if refundManifest, err := connectors.LoadManifestFile(filepath.Join("manifests", "refunds-issue.yaml")); err == nil {
+			if refundPol, err := policy.LoadPolicyFile(filepath.Join("manifests", "refund-control.yaml")); err == nil {
+				orch.RegisterTool(refundManifest, refundPol)
+				log.Printf("registered additional workflow tool=%s policy=%s (reversibility=%s)", refundManifest.Tool, refundPol.PolicyID, refundManifest.Reversibility)
+			}
 		}
 	}
 	if webhookURL := os.Getenv("DETENT_WEBHOOK_URL"); webhookURL != "" {
@@ -139,14 +186,6 @@ func main() {
 		log.Printf("loaded persistent separated Gate & Executor Ed25519 signing keys")
 	} else {
 		log.Printf("using ephemeral dev Ed25519 keys (run `detent keygen` to generate persistent keys for .env)")
-	}
-	vaultKey, vaultPersist, err := vault.LoadOrGenerateMasterKey("DETENT_VAULT_MASTER_KEY_B64")
-	if err != nil {
-		log.Fatalf("load vault master key: %v", err)
-	}
-	vaultStore, err := vault.NewStore(pool, vaultKey)
-	if err != nil {
-		log.Fatalf("init vault store: %v", err)
 	}
 	orch.SetVault(vaultStore)
 	if vaultPersist {

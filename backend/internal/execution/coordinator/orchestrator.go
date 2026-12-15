@@ -14,7 +14,6 @@ import (
 
 	"github.com/detent-dev/detent/internal/approvals"
 	"github.com/detent-dev/detent/internal/connectors"
-	"github.com/detent-dev/detent/internal/connectors/reference"
 	"github.com/detent-dev/detent/internal/execution/budgets"
 	"github.com/detent-dev/detent/internal/execution/idempotency"
 	"github.com/detent-dev/detent/internal/execution/outbox"
@@ -50,6 +49,9 @@ type ExecuteCommand struct {
 }
 
 type ExecuteOutcome struct {
+	Input           json.RawMessage       `json:"input,omitempty"`
+	ExpiresAt       *time.Time            `json:"expires_at,omitempty"`
+	ApprovalReason  string                `json:"approval_reason,omitempty"`
 	ExecutionID     string                `json:"execution_id"`
 	Tool            string                `json:"tool,omitempty"`
 	AmountMinor     int64                 `json:"amount_minor,omitempty"`
@@ -64,11 +66,12 @@ type ExecuteOutcome struct {
 }
 
 type ApprovalCommand struct {
-	ApprovalID   string `json:"approval_id"`
-	ExecutionID  string `json:"execution_id"`
-	SessionID    string `json:"session_id"`
-	ApproverID   string `json:"approver_id"`
-	Decision     string `json:"decision"`
+	Reason      string `json:"reason,omitempty"`
+	ApprovalID  string `json:"approval_id"`
+	ExecutionID string `json:"execution_id"`
+	SessionID   string `json:"session_id"`
+	ApproverID  string `json:"approver_id"`
+	Decision    string `json:"decision"`
 }
 
 type execEntry struct {
@@ -84,15 +87,15 @@ type execEntry struct {
 // Orchestrator coordinates the full Detent lifecycle:
 // Idempotency -> StateSnapshot -> CEL Policy -> Pre-Commit Reservation -> Budget -> Gate Receipt -> Execute -> Reconcile -> Executor Receipt.
 type Orchestrator struct {
-	mu           sync.Mutex
-	manifest     *connectors.ToolManifest
-	basePolicy   *policy.Policy
-	tools        map[string]toolRegistration
-	paramStore   policy.ParamStore
-	adapter      *reference.Adapter
-	fetcher      *providers.CoalescingFetcher
-	notifier     *notifications.WebhookNotifier
-	hmacSecret   []byte
+	mu         sync.Mutex
+	manifest   *connectors.ToolManifest
+	basePolicy *policy.Policy
+	tools      map[string]toolRegistration
+	paramStore policy.ParamStore
+	adapter    connectors.Adapter
+	fetcher    *providers.CoalescingFetcher
+	notifier   *notifications.WebhookNotifier
+	hmacSecret []byte
 
 	GateSignerID string
 	GatePub      ed25519.PublicKey
@@ -129,7 +132,7 @@ func NewOrchestrator(
 	manifest *connectors.ToolManifest,
 	basePolicy *policy.Policy,
 	paramStore policy.ParamStore,
-	adapter *reference.Adapter,
+	adapter connectors.Adapter,
 	hmacSecret []byte,
 ) (*Orchestrator, error) {
 	gatePub, gatePriv, err := ed25519.GenerateKey(rand.Reader)
@@ -380,6 +383,16 @@ func (o *Orchestrator) Execute(ctx context.Context, cmd ExecuteCommand) (Execute
 		return ExecuteOutcome{}, errors.New("idempotency_key is required")
 	}
 
+	manifest, _ := o.resolveTool(cmd.Tool)
+	if manifest == nil {
+		return ExecuteOutcome{}, errors.New("missing tool manifest")
+	}
+	if cmd.Tool == "" {
+		cmd.Tool = manifest.Tool
+	}
+	if manifest.Tool != cmd.Tool {
+		return ExecuteOutcome{}, fmt.Errorf("unregistered tool %q", cmd.Tool)
+	}
 	tokenized := o.tokenizeInput(cmd.Input)
 	resourceKey := cmd.ResourceKey
 	if resourceKey == "" {
@@ -540,6 +553,9 @@ func (o *Orchestrator) loadOrHydrateEntry(ctx context.Context, executionID strin
 }
 
 func (o *Orchestrator) SubmitApproval(ctx context.Context, cmd ApprovalCommand) (ExecuteOutcome, error) {
+	if cmd.Decision != "APPROVED" && cmd.Decision != "REJECTED" {
+		return ExecuteOutcome{}, errors.New("invalid approval decision")
+	}
 	entry, err := o.loadOrHydrateEntry(ctx, cmd.ExecutionID)
 	if err != nil {
 		return ExecuteOutcome{}, err
@@ -562,6 +578,14 @@ func (o *Orchestrator) SubmitApproval(ctx context.Context, cmd ApprovalCommand) 
 		o.mu.Unlock()
 		return ExecuteOutcome{}, fmt.Errorf("execution %s is in state %s, not AWAITING_APPROVAL", cmd.ExecutionID, entry.rec.State)
 	}
+	if o.pgAppr == nil && entry.rec.ExpiresAt != nil && !time.Now().Before(*entry.rec.ExpiresAt) {
+		entry.rec.State = StateDenied
+		entry.outcome.State = StateDenied
+		entry.outcome.Verdict = policy.VerdictDeny
+		entry.outcome.ReasonCodes = []string{"approval_expired"}
+		o.mu.Unlock()
+		return ExecuteOutcome{}, errors.New("approval expired")
+	}
 	if o.pgAppr != nil {
 		o.mu.Unlock()
 		err := o.pgAppr.ConsumeApproval(ctx, approvals.Approval{
@@ -571,12 +595,15 @@ func (o *Orchestrator) SubmitApproval(ctx context.Context, cmd ApprovalCommand) 
 			ApproverID:  cmd.ApproverID,
 			RequesterID: entry.rec.PrincipalID,
 			Decision:    cmd.Decision,
+			Reason:      cmd.Reason,
 		}, true)
 		if err != nil {
 			return ExecuteOutcome{}, err
 		}
 		o.mu.Lock()
 	}
+	entry.rec.ApprovalReason = cmd.Reason
+	entry.outcome.ApprovalReason = cmd.Reason
 	o.consumedApprovals[key] = true
 
 	resLockKey := entry.rec.TenantID + ":" + entry.rec.ResourceKey
@@ -623,14 +650,15 @@ func (o *Orchestrator) Compensate(ctx context.Context, executionID, reason strin
 	o.mu.Unlock()
 
 	manifest, _ := o.resolveTool(toolName)
-	if manifest == nil || manifest.Reversibility != "compensatable" || !manifest.ExecutionCapabilities.Compensation.Supported {
+	compensator, supported := o.adapter.(connectors.Compensator)
+	if !supported || manifest == nil || manifest.Reversibility != "compensatable" || !manifest.ExecutionCapabilities.Compensation.Supported {
 		return ExecuteOutcome{}, ErrToolNotCompensatable
 	}
 
 	if err := o.setState(entry, StateCompensating); err != nil {
 		return ExecuteOutcome{}, err
 	}
-	compRef, err := o.adapter.Compensate(ctx, entry.rec.TenantID, upstreamRef, reason)
+	compRef, err := compensator.Compensate(ctx, entry.rec.TenantID, upstreamRef, reason)
 	if err != nil {
 		o.setState(entry, StateEscalated)
 		signedOut := o.signOutcome(entry, decReceipt, "failed", upstreamRef, "compensation_failed:"+err.Error())
@@ -675,6 +703,9 @@ func (o *Orchestrator) runPipeline(
 		ResourceID: entry.rec.ResourceKey,
 	})
 	if err != nil {
+		if errors.Is(err, connectors.ErrCredentialUnavailable) {
+			return o.failClosedRefuse(entry, resLockKey, payloadDigest, "credential_unavailable")
+		}
 		return o.failClosedRefuse(entry, resLockKey, payloadDigest, "state_fetch_failed:erp_invoices")
 	}
 	erpObservedAt := time.Now().UTC()
@@ -685,6 +716,9 @@ func (o *Orchestrator) runPipeline(
 		ResourceID: "acct_acme_01",
 	})
 	if err != nil {
+		if errors.Is(err, connectors.ErrCredentialUnavailable) {
+			return o.failClosedRefuse(entry, resLockKey, payloadDigest, "credential_unavailable")
+		}
 		return o.failClosedRefuse(entry, resLockKey, payloadDigest, "state_fetch_failed:crm_accounts")
 	}
 	crmObservedAt := time.Now().UTC()
@@ -790,10 +824,24 @@ func (o *Orchestrator) runPipeline(
 		o.BeforePreCommitHook(entry.rec.ResourceKey)
 	}
 
+	releaseLock := func() error { return nil }
 	if activeManifest.PreCommitReservation != nil {
-		if _, err := o.adapter.LockInvoiceConditional(entry.rec.ResourceKey, erpResp.Version); err != nil {
-			return o.failClosedRefuse(entry, resLockKey, payloadDigest, "fenced_pre_commit_rejected:etag_mismatch")
+		locker, ok := o.adapter.(connectors.PreCommitLocker)
+		if !ok {
+			return o.failClosedRefuse(entry, resLockKey, payloadDigest, "pre_commit_lock_unsupported")
 		}
+		version, err := locker.Lock(ctx, entry.rec.TenantID, entry.rec.ResourceKey, erpResp.Version)
+		if err != nil {
+			reason := "pre_commit_lock_failed"
+			if errors.Is(err, connectors.ErrPreconditionFailed) {
+				reason = "fenced_pre_commit_rejected:etag_mismatch"
+			}
+			if errors.Is(err, connectors.ErrCredentialUnavailable) {
+				reason = "credential_unavailable"
+			}
+			return o.failClosedRefuse(entry, resLockKey, payloadDigest, reason)
+		}
+		releaseLock = func() error { return locker.Unlock(ctx, entry.rec.TenantID, entry.rec.ResourceKey, version) }
 	}
 
 	vendorCap := extractInt64(effectivePol.Params["vendor_30d_cap_minor"])
@@ -811,7 +859,9 @@ func (o *Orchestrator) runPipeline(
 			LimitMinor:    vendorCap,
 			AmountMinor:   amountMinor,
 		}); err != nil {
-			o.adapter.UnlockInvoice(entry.rec.ResourceKey)
+			if err := releaseLock(); err != nil {
+				return o.failClosedRefuse(entry, resLockKey, payloadDigest, "pre_commit_unlock_failed")
+			}
 			_ = o.setState(entry, StateDenied)
 			o.releaseResourceLock(resLockKey)
 			signedDec := o.signDecision(entry, effectivePol, snap, payloadDigest, policy.EvalResult{
@@ -829,7 +879,9 @@ func (o *Orchestrator) runPipeline(
 		o.mu.Lock()
 		if vendorCap > 0 && (o.vendorReserved[bucketKey]+amountMinor) > vendorCap {
 			o.mu.Unlock()
-			o.adapter.UnlockInvoice(entry.rec.ResourceKey)
+			if err := releaseLock(); err != nil {
+				return o.failClosedRefuse(entry, resLockKey, payloadDigest, "pre_commit_unlock_failed")
+			}
 			_ = o.setState(entry, StateDenied)
 			o.releaseResourceLock(resLockKey)
 			signedDec := o.signDecision(entry, effectivePol, snap, payloadDigest, policy.EvalResult{
@@ -858,9 +910,9 @@ func (o *Orchestrator) runPipeline(
 		Params:         entry.tokenizedInput,
 	})
 
-	if errors.Is(execErr, reference.ErrDeterministicReject) {
+	if errors.Is(execErr, connectors.ErrDeterministicReject) || errors.Is(execErr, connectors.ErrCredentialUnavailable) {
 		// Deterministic rejection: safe to unlock ERP & release budget.
-		o.adapter.UnlockInvoice(entry.rec.ResourceKey)
+		unlockErr := releaseLock()
 		o.mu.Lock()
 		resID := entry.budgetReservationID
 		o.vendorReserved[bucketKey] -= entry.budgetReserved
@@ -869,13 +921,23 @@ func (o *Orchestrator) runPipeline(
 		if o.pgBudgets != nil && resID != "" {
 			_ = o.pgBudgets.Release(ctx, resID)
 		}
+		if unlockErr != nil || errors.Is(execErr, connectors.ErrCredentialUnavailable) {
+			reason := "credential_unavailable"
+			if unlockErr != nil {
+				reason = "pre_commit_unlock_failed"
+			}
+			_ = o.setState(entry, StateRefused)
+			o.releaseResourceLock(resLockKey)
+			signedOut := o.signOutcome(entry, signedDec, "refused", "", reason)
+			return o.finishOutcome(entry, StateRefused, policy.VerdictRefuse, []string{reason}, "", &signedDec, &signedOut), nil
+		}
 		_ = o.setState(entry, StateDenied)
 		o.releaseResourceLock(resLockKey)
 		signedOut := o.signOutcome(entry, signedDec, "refused", "", "deterministic_reject")
 		return o.finishOutcome(entry, StateDenied, evalRes.Verdict, []string{"upstream_deterministic_reject"}, "", &signedDec, &signedOut), nil
 	}
 
-	if errors.Is(execErr, reference.ErrUpstreamTimeout) {
+	if errors.Is(execErr, connectors.ErrUncertainOutcome) {
 		// Scenario 6: UNKNOWN_OUTCOME -> NEVER auto-unlock ERP or release budget; reconcile instead!
 		_ = o.setState(entry, StateUnknownOutcome)
 		recOut, recErr := recovery.ReconcileUnknown(ctx, o.adapter, entry.rec.TenantID, entry.rec.IdempotencyKey)
@@ -988,6 +1050,11 @@ func (o *Orchestrator) ListExecutionsFiltered(f ListFilter) []ExecuteOutcome {
 						}
 					}
 				}
+				if rec.State == StateAwaitingApproval {
+					item.ExpiresAt = rec.ExpiresAt
+					item.Input = rec.TokenizedInputJSON
+				}
+				item.ApprovalReason = rec.ApprovalReason
 				// Merge in-memory verdict/reason codes if present from current process.
 				o.mu.Lock()
 				if entry, ok := o.executionsByID[rec.ExecutionID]; ok {
@@ -1196,6 +1263,10 @@ func (o *Orchestrator) setState(entry *execEntry, next State) error {
 		}
 	}
 	o.mu.Lock()
+	if next == StateAwaitingApproval {
+		deadline := time.Now().UTC().Add(ApprovalTTL())
+		entry.rec.ExpiresAt = &deadline
+	}
 	entry.rec.State = next
 	o.mu.Unlock()
 	return nil
@@ -1228,6 +1299,11 @@ func (o *Orchestrator) finishOutcome(
 		OutcomeReceipt:  out,
 	}
 	o.mu.Lock()
+	res.ApprovalReason = entry.rec.ApprovalReason
+	if st == StateAwaitingApproval {
+		res.ExpiresAt = entry.rec.ExpiresAt
+		res.Input = entry.rec.TokenizedInputJSON
+	}
 	entry.outcome = res
 	o.mu.Unlock()
 	return res

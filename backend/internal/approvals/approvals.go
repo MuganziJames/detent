@@ -18,6 +18,7 @@ type ApprovalKey struct {
 }
 
 type Approval struct {
+	Reason      string      `json:"reason,omitempty"`
 	Key         ApprovalKey `json:"key"`
 	ExecutionID string      `json:"execution_id"`
 	TenantID    string      `json:"tenant_id"`

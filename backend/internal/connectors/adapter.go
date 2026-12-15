@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -69,6 +70,21 @@ type ReconcileResponse struct {
 	Status       string
 	UpstreamRef  string
 	EffectDigest string
+}
+
+var (
+	ErrDeterministicReject   = errors.New("upstream rejected request")
+	ErrPreconditionFailed    = errors.New("upstream precondition failed")
+	ErrUncertainOutcome      = errors.New("upstream outcome uncertain")
+	ErrCredentialUnavailable = errors.New("upstream credential unavailable")
+)
+
+type PreCommitLocker interface {
+	Lock(ctx context.Context, tenantID, resourceID, expectedVersion string) (string, error)
+	Unlock(ctx context.Context, tenantID, resourceID, lockedVersion string) error
+}
+type Compensator interface {
+	Compensate(ctx context.Context, tenantID, upstreamRef, reason string) (string, error)
 }
 
 // Adapter is the 3-method Connector SDK interface for upstream systems.

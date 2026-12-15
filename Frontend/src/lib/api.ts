@@ -12,6 +12,9 @@ export interface SignedReceipt {
 }
 
 export interface ExecutionOutcome {
+  input?: Record<string, unknown>;
+  expires_at?: string;
+  approval_reason?: string;
   execution_id: string;
   tool?: string;
   amount_minor?: number;
@@ -145,6 +148,7 @@ export async function submitApproval(params: {
   session_id: string;
   approver_id: string;
   decision: 'APPROVED' | 'REJECTED';
+  reason?: string;
 }): Promise<ExecutionOutcome> {
   const res = await fetch(`${API_BASE}/v1/approvals`, {
     method: 'POST',

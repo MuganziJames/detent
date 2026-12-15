@@ -8,9 +8,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/detent-dev/detent/internal/vault"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/detent-dev/detent/internal/connectors"
@@ -218,5 +220,85 @@ func TestGatewayKeysManifestsPolicyGetAndReceiptVerify(t *testing.T) {
 	resp.Body.Close()
 	if ver.Valid {
 		t.Fatalf("expected tampered receipt to fail verification")
+	}
+}
+
+func TestGatewayHTTPPayoutAfterApproval(t *testing.T) {
+	secret := []byte("test-secret")
+	manifest, err := connectors.LoadManifestFile("../manifests/payouts-disburse.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pol, err := policy.LoadPolicyFile("../manifests/payout-control.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := vault.NewStore(nil, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.Upsert(context.Background(), vault.UpsertInput{TenantID: "default", ConnectorID: manifest.Adapter, AuthType: vault.AuthBearer, Plaintext: "test-payment-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /invoices/inv_1", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", strconv.Quote("v1"))
+		json.NewEncoder(w).Encode(map[string]any{"status": "approved", "open_dispute": false, "verified_vendor_hmac": proofs.KeyedHMAC(secret, "vendor"), "payable_balance_minor": 100000})
+	})
+	mux.HandleFunc("GET /accounts/acct_acme_01", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]bool{"payout_hold": false})
+	})
+	mux.HandleFunc("PUT /invoices/inv_1/lock", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-Match") != strconv.Quote("v1") {
+			w.WriteHeader(412)
+			return
+		}
+		w.Header().Set("ETag", strconv.Quote("v2"))
+	})
+	mux.HandleFunc("POST /payouts", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Idempotency-Key") != "request-1" {
+			t.Error("missing payout idempotency key")
+		}
+		json.NewEncoder(w).Encode(map[string]string{"id": "upstream-payment"})
+	})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-payment-key" {
+			w.WriteHeader(401)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
+	defer upstream.Close()
+	adapter := httpadapter.New(httpadapter.Config{BaseURL: upstream.URL, ConnectorID: manifest.Adapter, Vault: store, ExecutePath: "/payouts", LockTemplate: "/invoices/{resource_id}/lock", StateURLTemplates: map[string]string{"erp_invoices": "/invoices/{resource_id}", "crm_accounts": "/accounts/{resource_id}"}})
+	orch, err := coordinator.NewOrchestrator(manifest, pol, nil, adapter, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := gateway.NewHandler(orch)
+	post := func(path string, payload any) coordinator.ExecuteOutcome {
+		t.Helper()
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("POST", path, bytes.NewReader(body)))
+		var out coordinator.ExecuteOutcome
+		if w.Code >= 300 {
+			t.Fatalf("%s: %s", path, w.Body.String())
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	pending := post("/v1/execute", map[string]any{"tool": manifest.Tool, "idempotency_key": "request-1", "input": map[string]any{"invoice_id": "inv_1", "amount_minor": 80000, "recipient": "vendor"}})
+	if pending.State != coordinator.StateAwaitingApproval || pending.ExpiresAt == nil || !bytes.Contains(pending.Input, []byte("recipient_hmac")) {
+		t.Fatalf("unexpected pending payout: %+v", pending)
+	}
+	out := post("/v1/approvals", coordinator.ApprovalCommand{ExecutionID: pending.ExecutionID, ApprovalID: "approval-1", SessionID: "session-1", ApproverID: "reviewer", Decision: "APPROVED", Reason: "Matched invoice"})
+	if out.State != coordinator.StateCommitted || out.UpstreamRef != "upstream-payment" || out.ApprovalReason != "Matched invoice" {
+		t.Fatalf("unexpected approved payout: %+v", out)
 	}
 }

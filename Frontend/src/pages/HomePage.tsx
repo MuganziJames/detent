@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CodeBlock } from '../components/CodeBlock';
 import type { CodeTab } from '../data/docs';
@@ -421,6 +421,48 @@ const BEYOND_GATEWAYS_CARDS = [
   },
 ];
 
+const payoutTrace = [
+  ['Snapshot', 'Read the invoice and customer account from ERP and CRM.'],
+  ['Skew OK', 'Both observations fall within the allowed time window.'],
+  ['CEL Gate', 'The invoice qualifies, but the payout exceeds the automatic approval limit.'],
+  ['Approval', 'A treasury approver authorizes this specific request.'],
+  ['Re-Evaluate', 'Fetch both records again and evaluate policy against their latest versions.'],
+  ['ETag Lock', 'Reserve the invoice only if its version still matches the fresh snapshot.'],
+  ['Payout', 'Send the authorized payout with its idempotency key.'],
+  ['Receipts Verified', 'Verify the Gate and Executor signatures and the link between their receipts.'],
+];
+
+function PayoutTrace() {
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const finished = step === payoutTrace.length - 1;
+  useEffect(() => {
+    if (!playing || finished) return;
+    const timer = window.setTimeout(() => setStep((current) => current + 1), 2500);
+    return () => window.clearTimeout(timer);
+  }, [step, playing, finished]);
+  return (
+    <section aria-label="Example payout trace" className="w-full text-left rounded-md border border-outline-variant bg-surface-container-lowest p-gutter-md">
+      <div className="flex items-center justify-between">
+        <h2 className="font-title">Example payout trace</h2>
+        <button type="button" className="underline" onClick={() => {
+          if (finished) { setStep(0); setPlaying(true); }
+          else setPlaying(!playing);
+        }}>{finished ? 'Replay' : playing ? 'Pause' : 'Play'}</button>
+      </div>
+      <ol className="grid grid-cols-4 md:grid-cols-8 gap-1 my-3">
+        {payoutTrace.map(([label], i) => (
+          <li key={label}><button type="button" aria-current={i === step ? 'step' : undefined}
+            onClick={() => { setStep(i); setPlaying(false); }}
+            className={'w-full h-full border-t-2 pt-2 text-xs ' + (i === step ? 'border-primary font-bold' : 'border-outline-variant')}>
+            {label}</button></li>
+        ))}
+      </ol>
+      <p className="font-body text-body-sm">{payoutTrace[step][1]}</p>
+    </section>
+  );
+}
+
 export function HomePage() {
   const [activeStage, setActiveStage] = useState<ProductStageKey>('connect');
   const [activeScenario, setActiveScenario] = useState<SimulatorScenarioKey>('valid');
@@ -472,6 +514,7 @@ export function HomePage() {
             independently verifiable proofs before any consequential action commits.
           </p>
 
+          <PayoutTrace />
           <div className="w-full sm:w-auto flex flex-col sm:flex-row items-center justify-center gap-gutter-sm md:gap-gutter-md pt-gutter-sm">
             <Link
               to="/signup"

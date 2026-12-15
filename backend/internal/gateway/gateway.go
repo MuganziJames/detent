@@ -536,11 +536,15 @@ func (s *Server) handleListExecutions(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 {
 		limit = 50
 	}
+	tenant := q.Get("tenant_id")
+	if caller, ok := verifiedCallerFromContext(r.Context()); ok {
+		tenant = caller.TenantID
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"executions": s.orch.ListExecutionsFiltered(coordinator.ListFilter{
 			State:  q.Get("state"),
 			Tool:   q.Get("tool"),
-			Tenant: q.Get("tenant_id"),
+			Tenant: tenant,
 			Limit:  limit,
 			Offset: offset,
 		}),

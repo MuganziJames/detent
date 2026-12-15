@@ -15,10 +15,10 @@ import (
 )
 
 var (
-	ErrExecutionNotFound    = errors.New("execution not found")
-	ErrStateConflict        = errors.New("execution state changed concurrently")
-	pgUniqueViolationCode   = "23505"
-	resourceLockIndexName   = "idx_executions_active_resource_lock"
+	ErrExecutionNotFound  = errors.New("execution not found")
+	ErrStateConflict      = errors.New("execution state changed concurrently")
+	pgUniqueViolationCode = "23505"
+	resourceLockIndexName = "idx_executions_active_resource_lock"
 )
 
 type ExecutionRecord struct {
@@ -39,6 +39,8 @@ type ExecutionRecord struct {
 	DecisionReceiptID  *string
 	OutcomeReceiptID   *string
 	LastError          *string
+	ExpiresAt          *time.Time
+	ApprovalReason     string
 }
 
 type PGStore struct {
@@ -233,13 +235,13 @@ func (s *PGStore) Get(ctx context.Context, executionID string) (*ExecutionRecord
 	err := s.pool.QueryRow(ctx, `
 		SELECT execution_id, tenant_id, execution_context_id, agent_id, principal_id,
 		       tool_name, manifest_version, resource_key, idempotency_key, payload_digest,
-		       amount_minor, tokenized_input_json, upstream_ref, state, decision_receipt_id, outcome_receipt_id, last_error
+		       amount_minor, tokenized_input_json, upstream_ref, state, decision_receipt_id, outcome_receipt_id, last_error, expires_at, approval_reason
 		FROM executions
 		WHERE execution_id = $1
 	`, executionID).Scan(
 		&r.ExecutionID, &r.TenantID, &r.ExecutionContextID, &r.AgentID, &r.PrincipalID,
 		&r.ToolName, &r.ManifestVersion, &r.ResourceKey, &r.IdempotencyKey, &r.PayloadDigest,
-		&r.AmountMinor, &r.TokenizedInputJSON, &r.UpstreamRef, &stateStr, &r.DecisionReceiptID, &r.OutcomeReceiptID, &r.LastError,
+		&r.AmountMinor, &r.TokenizedInputJSON, &r.UpstreamRef, &stateStr, &r.DecisionReceiptID, &r.OutcomeReceiptID, &r.LastError, &r.ExpiresAt, &r.ApprovalReason,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrExecutionNotFound
@@ -280,7 +282,7 @@ func (s *PGStore) ListFiltered(ctx context.Context, f ListFilter) ([]ExecutionRe
 	rows, err := s.pool.Query(ctx, `
 		SELECT execution_id, tenant_id, execution_context_id, agent_id, principal_id,
 		       tool_name, manifest_version, resource_key, idempotency_key, payload_digest,
-		       amount_minor, tokenized_input_json, upstream_ref, state, decision_receipt_id, outcome_receipt_id, last_error
+		       amount_minor, tokenized_input_json, upstream_ref, state, decision_receipt_id, outcome_receipt_id, last_error, expires_at, approval_reason
 		FROM executions
 		WHERE ($1 = '' OR state = $1)
 		  AND ($2 = '' OR tool_name = $2)
@@ -300,7 +302,7 @@ func (s *PGStore) ListFiltered(ctx context.Context, f ListFilter) ([]ExecutionRe
 		if err := rows.Scan(
 			&r.ExecutionID, &r.TenantID, &r.ExecutionContextID, &r.AgentID, &r.PrincipalID,
 			&r.ToolName, &r.ManifestVersion, &r.ResourceKey, &r.IdempotencyKey, &r.PayloadDigest,
-			&r.AmountMinor, &r.TokenizedInputJSON, &r.UpstreamRef, &stateStr, &r.DecisionReceiptID, &r.OutcomeReceiptID, &r.LastError,
+			&r.AmountMinor, &r.TokenizedInputJSON, &r.UpstreamRef, &stateStr, &r.DecisionReceiptID, &r.OutcomeReceiptID, &r.LastError, &r.ExpiresAt, &r.ApprovalReason,
 		); err != nil {
 			return nil, fmt.Errorf("scan execution: %w", err)
 		}

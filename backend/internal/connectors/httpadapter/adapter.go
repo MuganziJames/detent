@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,16 +19,18 @@ import (
 )
 
 var (
-	ErrDeterministicReject   = errors.New("upstream deterministically rejected request")
-	ErrUncertainOutcome      = errors.New("upstream outcome uncertain (timeout or 5xx)")
-	ErrPreconditionFailed    = errors.New("upstream conditional lock failed (HTTP 412)")
-	ErrCredentialUnavailable = errors.New("upstream vault credential unavailable or revoked")
+	ErrDeterministicReject   = connectors.ErrDeterministicReject
+	ErrUncertainOutcome      = connectors.ErrUncertainOutcome
+	ErrPreconditionFailed    = connectors.ErrPreconditionFailed
+	ErrCredentialUnavailable = connectors.ErrCredentialUnavailable
 )
 
 type Config struct {
 	BaseURL           string
 	ConnectorID       string
 	Vault             vault.Provider
+	LockTemplate      string
+	UnlockTemplate    string
 	StateURLTemplates map[string]string // source_id -> e.g. "/v1/invoices/{resource_id}"
 	ExecutePath       string            // e.g. "/v1/payouts"
 	ReconcileTemplate string            // e.g. "/v1/payouts/by-key/{idempotency_key}"
@@ -62,7 +66,7 @@ func (a *Adapter) FetchState(ctx context.Context, req connectors.FetchStateReque
 	if !ok {
 		return connectors.FetchStateResponse{}, fmt.Errorf("no HTTP state endpoint configured for source %q", req.SourceID)
 	}
-	url := a.resolveURL(strings.ReplaceAll(tmpl, "{resource_id}", req.ResourceID))
+	url := a.resolveURL(strings.ReplaceAll(tmpl, "{resource_id}", url.PathEscape(req.ResourceID)))
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return connectors.FetchStateResponse{}, err
@@ -153,8 +157,8 @@ func (a *Adapter) Execute(ctx context.Context, req connectors.ExecuteRequest) (c
 	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests {
 		return connectors.ExecuteResponse{}, fmt.Errorf("%w: HTTP %d", ErrUncertainOutcome, resp.StatusCode)
 	}
-	if resp.StatusCode >= 400 {
-		return connectors.ExecuteResponse{}, fmt.Errorf("%w: HTTP %d: %s", ErrDeterministicReject, resp.StatusCode, strings.TrimSpace(string(body)))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return connectors.ExecuteResponse{}, fmt.Errorf("%w: HTTP %d", ErrDeterministicReject, resp.StatusCode)
 	}
 
 	var parsed map[string]any
@@ -179,7 +183,7 @@ func (a *Adapter) Reconcile(ctx context.Context, tenantID, idempotencyKey string
 	if a.cfg.ReconcileTemplate == "" {
 		return connectors.ReconcileResponse{Found: false}, nil
 	}
-	url := a.resolveURL(strings.ReplaceAll(a.cfg.ReconcileTemplate, "{idempotency_key}", idempotencyKey))
+	url := a.resolveURL(strings.ReplaceAll(a.cfg.ReconcileTemplate, "{idempotency_key}", url.PathEscape(idempotencyKey)))
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return connectors.ReconcileResponse{}, err
@@ -222,6 +226,22 @@ func (a *Adapter) Reconcile(ctx context.Context, tenantID, idempotencyKey string
 		UpstreamRef:  ref,
 		EffectDigest: proofs.SHA256Hex(body),
 	}, nil
+}
+
+func (a *Adapter) Lock(ctx context.Context, tenant, resource, version string) (string, error) {
+	if a.cfg.LockTemplate == "" {
+		return "", errors.New("missing lock endpoint")
+	}
+	path := strings.ReplaceAll(a.cfg.LockTemplate, "{resource_id}", url.PathEscape(resource))
+	return a.LockConditional(ctx, tenant, path, strconv.Quote(version), map[string]any{"status": "payout_locked"})
+}
+func (a *Adapter) Unlock(ctx context.Context, tenant, resource, version string) error {
+	if a.cfg.UnlockTemplate == "" || version == "" {
+		return errors.New("missing unlock endpoint or lock ETag")
+	}
+	path := strings.ReplaceAll(a.cfg.UnlockTemplate, "{resource_id}", url.PathEscape(resource))
+	_, err := a.LockConditional(ctx, tenant, path, strconv.Quote(version), map[string]any{"status": "approved"})
+	return err
 }
 
 // LockConditional sends an If-Match ETag conditional write for FENCED pre-commit reservations.

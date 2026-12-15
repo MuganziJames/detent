@@ -53,9 +53,9 @@ func (s *PGStore) ConsumeApproval(ctx context.Context, a Approval, disallowReque
 
 	execTag, err := tx.Exec(ctx, `
 		UPDATE executions
-		SET state = $1, updated_at = NOW()
-		WHERE execution_id = $2 AND state = 'AWAITING_APPROVAL'
-	`, nextState, a.ExecutionID)
+		SET state = $1, approval_reason=$3, updated_at = NOW()
+		WHERE execution_id = $2 AND state = 'AWAITING_APPROVAL' AND (expires_at IS NULL OR expires_at > clock_timestamp())
+	`, nextState, a.ExecutionID, a.Reason)
 	if err != nil {
 		return fmt.Errorf("transition execution after approval: %w", err)
 	}

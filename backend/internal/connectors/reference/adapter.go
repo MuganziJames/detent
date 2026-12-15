@@ -12,10 +12,10 @@ import (
 )
 
 var (
-	ErrETagMismatch         = errors.New("upstream ERP conditional lock failed: ETag mismatch")
-	ErrUpstreamTimeout      = errors.New("upstream payout rail timed out after committing")
-	ErrDeterministicReject  = errors.New("upstream payout rail deterministically rejected request (HTTP 422)")
-	ErrInvoiceNotFound      = errors.New("erp invoice not found")
+	ErrETagMismatch        = connectors.ErrPreconditionFailed
+	ErrUpstreamTimeout     = connectors.ErrUncertainOutcome
+	ErrDeterministicReject = connectors.ErrDeterministicReject
+	ErrInvoiceNotFound     = errors.New("erp invoice not found")
 )
 
 type ERPInvoice struct {
@@ -145,6 +145,14 @@ func (a *Adapter) FetchState(_ context.Context, req connectors.FetchStateRequest
 	default:
 		return connectors.FetchStateResponse{}, fmt.Errorf("unknown source %s", req.SourceID)
 	}
+}
+
+func (a *Adapter) Lock(_ context.Context, _ string, resource, version string) (string, error) {
+	return a.LockInvoiceConditional(resource, version)
+}
+func (a *Adapter) Unlock(_ context.Context, _ string, resource, _ string) error {
+	a.UnlockInvoice(resource)
+	return nil
 }
 
 // LockInvoiceConditional simulates an atomic ETag/If-Match ERP pre-commit reservation

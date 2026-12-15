@@ -119,17 +119,17 @@ const PRODUCT_STAGES: {
   linkTo: string;
   linkLabel: string;
 }[] = [
-    {
-      key: 'connect',
-      label: '1. Connect',
-      headline: 'Register any MCP server or HTTP API with a declarative manifest.',
-      description:
-        'Detent is vendor-agnostic by design. Wrap any internal service, ERP, or global payment rail, declaring its idempotency key, reversibility class, and reconciliation endpoint without rewriting your agents.',
-      tabs: [
-        {
-          label: 'tool-manifest.yaml',
-          lang: 'yaml',
-          code: `tool: payments.issue_refund
+  {
+    key: 'connect',
+    label: '1. Connect',
+    headline: 'Register any MCP server or HTTP API with a declarative manifest.',
+    description:
+      'Detent is vendor-agnostic by design. Wrap any internal service, ERP, or global payment rail, declaring its idempotency key, reversibility class, and reconciliation endpoint without rewriting your agents.',
+    tabs: [
+      {
+        label: 'tool-manifest.yaml',
+        lang: 'yaml',
+        code: `tool: payments.issue_refund
 upstream: https://api.payments.internal/v1/refunds
 reversibility: compensatable
 idempotency_header: Idempotency-Key
@@ -140,22 +140,22 @@ required_state:
     max_age_ms: 5000
   - source: billing_ledger
     max_age_ms: 2000`,
-        },
-      ],
-      linkTo: '/docs/mcp-proxy',
-      linkLabel: 'See connection modes',
-    },
-    {
-      key: 'verify-state',
-      label: '2. Verify State',
-      headline: 'Evaluate deterministic CEL policies against fresh, versioned business state.',
-      description:
-        'Instead of inspecting isolated payloads, Detent joins live cross-system snapshots, enforcing per-source freshness limits and failing closed if critical state is stale.',
-      tabs: [
-        {
-          label: 'policies/refund-control.cel',
-          lang: 'yaml',
-          code: `policy_id: POL-GLOBAL-REFUNDS@v4
+      },
+    ],
+    linkTo: '/docs/mcp-proxy',
+    linkLabel: 'See connection modes',
+  },
+  {
+    key: 'verify-state',
+    label: '2. Verify State',
+    headline: 'Evaluate deterministic CEL policies against fresh, versioned business state.',
+    description:
+      'Instead of inspecting isolated payloads, Detent joins live cross-system snapshots, enforcing per-source freshness limits and failing closed if critical state is stale.',
+    tabs: [
+      {
+        label: 'policies/refund-control.cel',
+        lang: 'yaml',
+        code: `policy_id: POL-GLOBAL-REFUNDS@v4
 target_tool: payments.issue_refund
 fail_closed_on_stale_state: true
 
@@ -171,22 +171,22 @@ invariants:
     expr: input.amount > 1000
     on_match: REQUIRE_APPROVAL
     approvers: ["treasury-ops"]`,
-        },
-      ],
-      linkTo: '/docs/policies',
-      linkLabel: 'Explore policy syntax',
-    },
-    {
-      key: 'coordinate',
-      label: '3. Coordinate',
-      headline: 'Durable execution, timeout reconciliation, and explicit compensation.',
-      description:
-        'High-stakes actions run inside a durable state machine. If an upstream API times out, Detent reconciles before retrying. Reversible actions execute declared compensation contracts; irreversible steps require pre-commit approval.',
-      tabs: [
-        {
-          label: 'execution-state.json',
-          lang: 'json',
-          code: `{
+      },
+    ],
+    linkTo: '/docs/policies',
+    linkLabel: 'Explore policy syntax',
+  },
+  {
+    key: 'coordinate',
+    label: '3. Coordinate',
+    headline: 'Durable execution, timeout reconciliation, and explicit compensation.',
+    description:
+      'High-stakes actions run inside a durable state machine. If an upstream API times out, Detent reconciles before retrying. Reversible actions execute declared compensation contracts; irreversible steps require pre-commit approval.',
+    tabs: [
+      {
+        label: 'execution-state.json',
+        lang: 'json',
+        code: `{
   "execution_id": "exec_01JFD9A4",
   "tool": "treasury.execute_payout",
   "reversibility": "compensatable",
@@ -195,22 +195,22 @@ invariants:
   "next_action": "reconcile_upstream_before_retry",
   "compensation_contract": "treasury.reverse_payout"
 }`,
-        },
-      ],
-      linkTo: '/docs/approvals-rollback',
-      linkLabel: 'See durable coordination',
-    },
-    {
-      key: 'prove',
-      label: '4. Prove',
-      headline: 'Independently verifiable decision records, not just logs.',
-      description:
-        'Every decision preserves redacted state evidence, source versions, policy version, inputs, and outcome inside an Ed25519-signed, hash-chained record so auditors can replay and verify why an action was allowed or denied.',
-      tabs: [
-        {
-          label: 'decision-record.json',
-          lang: 'json',
-          code: `{
+      },
+    ],
+    linkTo: '/docs/approvals-rollback',
+    linkLabel: 'See durable coordination',
+  },
+  {
+    key: 'prove',
+    label: '4. Prove',
+    headline: 'Independently verifiable decision records, not just logs.',
+    description:
+      'Every decision preserves redacted state evidence, source versions, policy version, inputs, and outcome inside an Ed25519-signed, hash-chained record so auditors can replay and verify why an action was allowed or denied.',
+    tabs: [
+      {
+        label: 'decision-record.json',
+        lang: 'json',
+        code: `{
   "decision_id": "dec_9f82a10c",
   "tool": "payments.issue_refund",
   "policy": "POL-GLOBAL-REFUNDS@v4",
@@ -224,12 +224,12 @@ invariants:
   "record_sha256": "9f82a10c4e8b71d3...f49a",
   "signature": "ed25519:4d71c9a0e2b8...7c12"
 }`,
-        },
-      ],
-      linkTo: '/docs/audit-receipts',
-      linkLabel: 'Inspect decision records',
-    },
-  ];
+      },
+    ],
+    linkTo: '/docs/audit-receipts',
+    linkLabel: 'Inspect decision records',
+  },
+];
 
 type SimulatorScenarioKey = 'valid' | 'stale' | 'velocity' | 'timeout';
 
@@ -243,23 +243,23 @@ const SIMULATOR_SCENARIOS: {
   stateChecks: { source: string; detail: string; status: 'PASS' | 'FAIL' | 'WARN' }[];
   recordTab: CodeTab;
 }[] = [
-    {
-      key: 'valid',
-      label: 'Valid Payout',
-      badge: 'COMMITTED',
-      badgeClass: 'bg-success-container text-on-success-container',
-      summary:
-        'All state snapshots are within freshness bounds, policy invariants pass, and the idempotent payout commits with a signed decision record.',
-      toolCall: 'payments.issue_refund({ invoice_id: "inv_4410", amount: 420, currency: "USD" })',
-      stateChecks: [
-        { source: 'orders_db', detail: 'status: "delivered" · age: 310ms (<= 5000ms)', status: 'PASS' },
-        { source: 'billing_ledger', detail: 'refundable_balance: 1200 · age: 140ms (<= 2000ms)', status: 'PASS' },
-        { source: 'POL-GLOBAL-REFUNDS@v4', detail: 'delivery_and_margin_check satisfied', status: 'PASS' },
-      ],
-      recordTab: {
-        label: 'decision-record.json',
-        lang: 'json',
-        code: `{
+  {
+    key: 'valid',
+    label: 'Valid Payout',
+    badge: 'COMMITTED',
+    badgeClass: 'bg-success-container text-on-success-container',
+    summary:
+      'All state snapshots are within freshness bounds, policy invariants pass, and the idempotent payout commits with a signed decision record.',
+    toolCall: 'payments.issue_refund({ invoice_id: "inv_4410", amount: 420, currency: "USD" })',
+    stateChecks: [
+      { source: 'orders_db', detail: 'status: "delivered" · age: 310ms (<= 5000ms)', status: 'PASS' },
+      { source: 'billing_ledger', detail: 'refundable_balance: 1200 · age: 140ms (<= 2000ms)', status: 'PASS' },
+      { source: 'POL-GLOBAL-REFUNDS@v4', detail: 'delivery_and_margin_check satisfied', status: 'PASS' },
+    ],
+    recordTab: {
+      label: 'decision-record.json',
+      lang: 'json',
+      code: `{
   "decision_id": "dec_3a18d44f",
   "tool": "payments.issue_refund",
   "policy": "POL-GLOBAL-REFUNDS@v4",
@@ -271,25 +271,25 @@ const SIMULATOR_SCENARIOS: {
   ],
   "signature": "ed25519:7a91e4c0...31b2"
 }`,
-      },
     },
-    {
-      key: 'stale',
-      label: 'Stale ERP State',
-      badge: 'DENIED · FAIL-CLOSED',
-      badgeClass: 'bg-error-container text-on-error-container',
-      summary:
-        'The billing ledger replica lags beyond its 2,000ms freshness budget. Detent refuses to evaluate against stale balances and fails closed.',
-      toolCall: 'payments.issue_refund({ invoice_id: "inv_8921", amount: 850, currency: "USD" })',
-      stateChecks: [
-        { source: 'orders_db', detail: 'status: "delivered" · age: 420ms (<= 5000ms)', status: 'PASS' },
-        { source: 'billing_ledger', detail: 'age: 6420ms > max_age_ms (2000ms)', status: 'FAIL' },
-        { source: 'fail_closed_on_stale_state', detail: 'Execution halted before upstream call', status: 'FAIL' },
-      ],
-      recordTab: {
-        label: 'decision-record.json',
-        lang: 'json',
-        code: `{
+  },
+  {
+    key: 'stale',
+    label: 'Stale ERP State',
+    badge: 'DENIED · FAIL-CLOSED',
+    badgeClass: 'bg-error-container text-on-error-container',
+    summary:
+      'The billing ledger replica lags beyond its 2,000ms freshness budget. Detent refuses to evaluate against stale balances and fails closed.',
+    toolCall: 'payments.issue_refund({ invoice_id: "inv_8921", amount: 850, currency: "USD" })',
+    stateChecks: [
+      { source: 'orders_db', detail: 'status: "delivered" · age: 420ms (<= 5000ms)', status: 'PASS' },
+      { source: 'billing_ledger', detail: 'age: 6420ms > max_age_ms (2000ms)', status: 'FAIL' },
+      { source: 'fail_closed_on_stale_state', detail: 'Execution halted before upstream call', status: 'FAIL' },
+    ],
+    recordTab: {
+      label: 'decision-record.json',
+      lang: 'json',
+      code: `{
   "decision_id": "dec_8b40e21a",
   "tool": "payments.issue_refund",
   "policy": "POL-GLOBAL-REFUNDS@v4",
@@ -300,25 +300,25 @@ const SIMULATOR_SCENARIOS: {
   ],
   "signature": "ed25519:2c88a1f4...90d1"
 }`,
-      },
     },
-    {
-      key: 'velocity',
-      label: 'Cross-Rail Velocity Breach',
-      badge: 'DENIED',
-      badgeClass: 'bg-error-container text-on-error-container',
-      summary:
-        'Combined refunds across Stripe and Adyen push the 30-day customer total above the $2,500 invariant. Blocked before any rail is called.',
-      toolCall: 'payments.issue_refund({ customer_id: "cus_719", amount: 900, currency: "USD" })',
-      stateChecks: [
-        { source: 'billing_ledger', detail: 'refunds_30d_total: 1850 + 900 = 2750 > 2500', status: 'FAIL' },
-        { source: 'POL-GLOBAL-REFUNDS@v4', detail: 'Invariant delivery_and_margin_check failed', status: 'FAIL' },
-        { source: 'upstream_rail', detail: 'Zero upstream requests dispatched', status: 'PASS' },
-      ],
-      recordTab: {
-        label: 'decision-record.json',
-        lang: 'json',
-        code: `{
+  },
+  {
+    key: 'velocity',
+    label: 'Cross-Rail Velocity Breach',
+    badge: 'DENIED',
+    badgeClass: 'bg-error-container text-on-error-container',
+    summary:
+      'Combined refunds across Stripe and Adyen push the 30-day customer total above the $2,500 invariant. Blocked before any rail is called.',
+    toolCall: 'payments.issue_refund({ customer_id: "cus_719", amount: 900, currency: "USD" })',
+    stateChecks: [
+      { source: 'billing_ledger', detail: 'refunds_30d_total: 1850 + 900 = 2750 > 2500', status: 'FAIL' },
+      { source: 'POL-GLOBAL-REFUNDS@v4', detail: 'Invariant delivery_and_margin_check failed', status: 'FAIL' },
+      { source: 'upstream_rail', detail: 'Zero upstream requests dispatched', status: 'PASS' },
+    ],
+    recordTab: {
+      label: 'decision-record.json',
+      lang: 'json',
+      code: `{
   "decision_id": "dec_9f82a10c",
   "tool": "payments.issue_refund",
   "policy": "POL-GLOBAL-REFUNDS@v4",
@@ -327,25 +327,25 @@ const SIMULATOR_SCENARIOS: {
   "evaluated_values": { "refunds_30d_total": 1850, "requested": 900, "cap": 2500 },
   "signature": "ed25519:4d71c9a0...7c12"
 }`,
-      },
     },
-    {
-      key: 'timeout',
-      label: 'Upstream Timeout',
-      badge: 'UNKNOWN_OUTCOME -> RECONCILED',
-      badgeClass: 'bg-warning-container text-on-warning-container',
-      summary:
-        'The payout provider drops the connection mid-flight. Instead of blind retrying and double-paying, Detent queries the reconcile endpoint first.',
-      toolCall: 'treasury.execute_payout({ payout_id: "po_5512", amount: 14500, currency: "USD" })',
-      stateChecks: [
-        { source: 'durable_state_machine', detail: 'Upstream socket timeout -> state: UNKNOWN_OUTCOME', status: 'WARN' },
-        { source: 'reconcile_endpoint', detail: 'GET /v1/payouts/by-key/idem_8821c0e4 -> settled', status: 'PASS' },
-        { source: 'retry_guard', detail: 'Duplicate disbursement prevented (0 duplicate payouts)', status: 'PASS' },
-      ],
-      recordTab: {
-        label: 'execution-state.json',
-        lang: 'json',
-        code: `{
+  },
+  {
+    key: 'timeout',
+    label: 'Upstream Timeout',
+    badge: 'UNKNOWN_OUTCOME -> RECONCILED',
+    badgeClass: 'bg-warning-container text-on-warning-container',
+    summary:
+      'The payout provider drops the connection mid-flight. Instead of blind retrying and double-paying, Detent queries the reconcile endpoint first.',
+    toolCall: 'treasury.execute_payout({ payout_id: "po_5512", amount: 14500, currency: "USD" })',
+    stateChecks: [
+      { source: 'durable_state_machine', detail: 'Upstream socket timeout -> state: UNKNOWN_OUTCOME', status: 'WARN' },
+      { source: 'reconcile_endpoint', detail: 'GET /v1/payouts/by-key/idem_8821c0e4 -> settled', status: 'PASS' },
+      { source: 'retry_guard', detail: 'Duplicate disbursement prevented (0 duplicate payouts)', status: 'PASS' },
+    ],
+    recordTab: {
+      label: 'execution-state.json',
+      lang: 'json',
+      code: `{
   "execution_id": "exec_01JFD9A4",
   "tool": "treasury.execute_payout",
   "idempotency_key": "idem_8821c0e4",
@@ -354,9 +354,9 @@ const SIMULATOR_SCENARIOS: {
   "duplicate_payout_prevented": true,
   "compensation_contract": "treasury.reverse_payout"
 }`,
-      },
     },
-  ];
+  },
+];
 
 type IndustryTabKey = 'fintech' | 'insurance' | 'healthcare' | 'procurement';
 
@@ -368,40 +368,40 @@ const INDUSTRY_USE_CASES: {
   blockedAction: string;
   verdict: string;
 }[] = [
-    {
-      key: 'fintech',
-      label: 'Fintech & Payments',
-      risk: 'An agent attempts a refund against stale billing state or exceeds the cross-rail 30-day refundable balance.',
-      rule: 'input.amount <= state.invoice.refundable_balance && state.customer.refunds_30d_total + input.amount <= 2500 && state.source_freshness <= 2000ms',
-      blockedAction: 'payments.issue_refund({ invoice_id: "inv_8921", amount: 15000 })',
-      verdict: 'DENIED (dec_9f82a10c · delivery_and_margin_check)',
-    },
-    {
-      key: 'insurance',
-      label: 'Insurance & Claims',
-      risk: 'A claims agent approves a $42,500 settlement exceeding active policy coverage limits or its autonomous adjuster tier.',
-      rule: 'input.amount <= state.policy.coverage_limit && input.amount <= state.adjuster.authority_tier',
-      blockedAction: 'claims.approve_payout({ claim_id: "CLM-8842", amount: 42500 })',
-      verdict: 'REQUIRE_APPROVAL (dec_7c41e902 · Routed to Senior Adjuster)',
-    },
-    {
-      key: 'healthcare',
-      label: 'Healthcare',
-      risk: 'A revenue-cycle agent routes prior-authorization PHI to an unverified endpoint or without a matching patient consent version.',
-      rule: 'input.destination in state.clearinghouse.allowlist && state.patient.consent_version == input.consent_version',
-      blockedAction:
-        'ehr.submit_prior_auth({ patient_id: "PT-402", destination: "unknown-relay.io", estimated_cost: 18400 })',
-      verdict: 'DENIED (allowlist_and_consent_check · Fail-Closed)',
-    },
-    {
-      key: 'procurement',
-      label: 'Procurement',
-      risk: 'An accounts-payable agent creates a $34,000 purchase order for an unverified vendor or exceeds remaining department budget.',
-      rule: 'state.vendors[input.vendor_id].verified_status == "active" && input.amount <= state.department.remaining_budget',
-      blockedAction: 'erp.create_purchase_order({ vendor_id: "VEND-UNVERIFIED-99", amount: 34000 })',
-      verdict: 'DENIED (verified_vendor_and_budget · Zero ERP Write)',
-    },
-  ];
+  {
+    key: 'fintech',
+    label: 'Fintech & Payments',
+    risk: 'An agent attempts a refund against stale billing state or exceeds the cross-rail 30-day refundable balance.',
+    rule: 'input.amount <= state.invoice.refundable_balance && state.customer.refunds_30d_total + input.amount <= 2500 && state.source_freshness <= 2000ms',
+    blockedAction: 'payments.issue_refund({ invoice_id: "inv_8921", amount: 15000 })',
+    verdict: 'DENIED (dec_9f82a10c · delivery_and_margin_check)',
+  },
+  {
+    key: 'insurance',
+    label: 'Insurance & Claims',
+    risk: 'A claims agent approves a $42,500 settlement exceeding active policy coverage limits or its autonomous adjuster tier.',
+    rule: 'input.amount <= state.policy.coverage_limit && input.amount <= state.adjuster.authority_tier',
+    blockedAction: 'claims.approve_payout({ claim_id: "CLM-8842", amount: 42500 })',
+    verdict: 'REQUIRE_APPROVAL (dec_7c41e902 · Routed to Senior Adjuster)',
+  },
+  {
+    key: 'healthcare',
+    label: 'Healthcare',
+    risk: 'A revenue-cycle agent routes prior-authorization PHI to an unverified endpoint or without a matching patient consent version.',
+    rule: 'input.destination in state.clearinghouse.allowlist && state.patient.consent_version == input.consent_version',
+    blockedAction:
+      'ehr.submit_prior_auth({ patient_id: "PT-402", destination: "unknown-relay.io", estimated_cost: 18400 })',
+    verdict: 'DENIED (allowlist_and_consent_check · Fail-Closed)',
+  },
+  {
+    key: 'procurement',
+    label: 'Procurement',
+    risk: 'An accounts-payable agent creates a $34,000 purchase order for an unverified vendor or exceeds remaining department budget.',
+    rule: 'state.vendors[input.vendor_id].verified_status == "active" && input.amount <= state.department.remaining_budget',
+    blockedAction: 'erp.create_purchase_order({ vendor_id: "VEND-UNVERIFIED-99", amount: 34000 })',
+    verdict: 'DENIED (verified_vendor_and_budget · Zero ERP Write)',
+  },
+];
 
 const BEYOND_GATEWAYS_CARDS = [
   {
@@ -621,10 +621,11 @@ export function HomePage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveStage(stage.key)}
-                  className={`px-gutter-md py-gutter-xs rounded font-label text-label-md transition-colors duration-state-change cursor-pointer ${active
+                  className={`px-gutter-md py-gutter-xs rounded font-label text-label-md transition-colors duration-state-change cursor-pointer ${
+                    active
                       ? 'bg-tertiary text-on-tertiary'
                       : 'bg-surface-container-lowest text-on-surface-variant border border-outline-variant hover:border-teal-border hover:text-on-surface'
-                    }`}
+                  }`}
                 >
                   {stage.label}
                 </button>
@@ -682,10 +683,11 @@ export function HomePage() {
                     role="tab"
                     aria-selected={active}
                     onClick={() => setActiveScenario(scenario.key)}
-                    className={`px-gutter-md py-gutter-xs rounded font-label text-label-md transition-colors duration-state-change cursor-pointer ${active
+                    className={`px-gutter-md py-gutter-xs rounded font-label text-label-md transition-colors duration-state-change cursor-pointer ${
+                      active
                         ? 'bg-tertiary text-on-tertiary'
                         : 'bg-surface text-on-surface-variant border border-outline-variant hover:border-teal-border hover:text-on-surface'
-                      }`}
+                    }`}
                   >
                     {scenario.label}
                   </button>
@@ -728,12 +730,13 @@ export function HomePage() {
                       </span>
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded font-mono text-label-sm shrink-0 ${check.status === 'PASS'
+                      className={`px-2 py-0.5 rounded font-mono text-label-sm shrink-0 ${
+                        check.status === 'PASS'
                           ? 'bg-success-container text-on-success-container'
                           : check.status === 'WARN'
                             ? 'bg-warning-container text-on-warning-container'
                             : 'bg-error-container text-on-error-container'
-                        }`}
+                      }`}
                     >
                       {check.status}
                     </span>
@@ -780,10 +783,11 @@ export function HomePage() {
                     role="tab"
                     aria-selected={active}
                     onClick={() => setActiveIndustry(item.key)}
-                    className={`px-gutter-md py-gutter-xs rounded font-label text-label-md transition-colors duration-state-change cursor-pointer ${active
+                    className={`px-gutter-md py-gutter-xs rounded font-label text-label-md transition-colors duration-state-change cursor-pointer ${
+                      active
                         ? 'bg-tertiary text-on-tertiary'
                         : 'bg-surface-container-lowest text-on-surface-variant border border-teal-border hover:text-on-surface'
-                      }`}
+                    }`}
                   >
                     {item.label}
                   </button>

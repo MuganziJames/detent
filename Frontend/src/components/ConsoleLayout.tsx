@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { BarChart3, CheckSquare, History, LayoutDashboard, Plug, Settings, ShieldCheck } from 'lucide-react';
 import { DetentLogo } from './DetentLogo';
@@ -101,7 +101,7 @@ export function ConsoleLayout({ children }: { children: ReactNode }) {
               end={item.end}
               className={({ isActive }) =>
                 `min-w-20 flex-1 flex flex-col items-center justify-center py-3 gap-0.5 font-label text-label-sm ${
-                  isActive ? 'text-primary' : 'text-on-surface-variant'
+                  isActive ? 'text-tertiary' : 'text-on-surface-variant'
                 }`
               }
             >

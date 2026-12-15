@@ -1,4 +1,4 @@
-import { Link, Navigate, useParams } from 'react-router-dom';
+﻿import { Link, Navigate, useParams } from 'react-router-dom';
 import { CodeBlock } from '../components/CodeBlock';
 import { INDUSTRY_LIST, INDUSTRY_SOLUTIONS, type IndustrySolution } from '../data/solutions';
 
@@ -37,9 +37,9 @@ export function SolutionPage() {
       </div>
 
       {/* Split Hero with Copy-Paste Detent YAML Policy */}
-      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
         <div className="lg:col-span-6 flex flex-col gap-gutter-md">
-          <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+          <span className="font-label text-label-sm md:text-label-md text-tertiary">
             {data.eyebrow}
           </span>
           <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-on-surface text-balance">
@@ -73,7 +73,7 @@ export function SolutionPage() {
       </section>
 
       {/* Production Failure Mode & Rollback */}
-      <section className="bg-surface-container-lowest border-y border-outline-variant py-gutter-xl md:py-section">
+      <section className="bg-surface-container-lowest border-y border-outline-variant py-16 md:py-section">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl grid grid-cols-1 lg:grid-cols-2 gap-gutter-xl">
           <article className="p-gutter-md md:p-gutter-lg rounded-md bg-surface border border-outline-variant flex flex-col gap-gutter-sm">
             <span className="font-label text-label-sm text-error uppercase tracking-wider">
@@ -108,9 +108,9 @@ export function SolutionPage() {
       </section>
 
       {/* Regulatory Mapping */}
-      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section flex flex-col gap-gutter-lg">
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section flex flex-col gap-gutter-lg">
         <div className="flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+          <span className="font-label text-label-sm md:text-label-md text-tertiary">
             REGULATORY MAPPING
           </span>
           <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
@@ -133,3 +133,4 @@ export function SolutionPage() {
     </div>
   );
 }
+

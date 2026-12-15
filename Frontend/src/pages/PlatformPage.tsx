@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+﻿import { Link } from 'react-router-dom';
 import { CodeBlock } from '../components/CodeBlock';
 
 const LIFECYCLE_STAGES = [
@@ -113,9 +113,9 @@ export function PlatformPage() {
   return (
     <div className="pt-14 md:pt-20">
       {/* Editorial Split Hero */}
-      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
         <div className="lg:col-span-6 flex flex-col gap-gutter-md">
-          <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+          <span className="font-label text-label-sm md:text-label-md text-tertiary">
             DETENT PLATFORM
           </span>
           <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-on-surface text-balance">
@@ -149,7 +149,7 @@ export function PlatformPage() {
       {/* Visual Architecture Split + 5-Stage Execution Lifecycle & Latency Profile */}
       <section
         id="architecture"
-        className="bg-surface-container-lowest border-y border-outline-variant py-gutter-xl md:py-section"
+        className="bg-surface-container-lowest border-y border-outline-variant py-16 md:py-section"
       >
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
           <div className="lg:col-span-5 flex flex-col gap-gutter-md md:gap-gutter-lg">
@@ -244,7 +244,7 @@ export function PlatformPage() {
 
           <div className="lg:col-span-7 flex flex-col gap-gutter-md md:gap-gutter-lg">
             <div className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+              <span className="font-label text-label-sm md:text-label-md text-tertiary">
                 DETERMINISTIC EXECUTION LIFECYCLE
               </span>
               <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
@@ -282,10 +282,10 @@ export function PlatformPage() {
       </section>
 
       {/* Model-Agnostic Ecosystem */}
-      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section flex flex-col gap-gutter-lg md:gap-gutter-xl">
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section flex flex-col gap-gutter-lg md:gap-gutter-xl">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-gutter-md md:gap-gutter-xl">
           <div className="max-w-xl flex flex-col gap-gutter-xs">
-            <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+            <span className="font-label text-label-sm md:text-label-md text-tertiary">
               INTEGRATIONS
             </span>
             <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
@@ -335,12 +335,12 @@ export function PlatformPage() {
       {/* Security & Deployment Visual Split */}
       <section
         id="deployment"
-        className="bg-surface-container-lowest border-y border-outline-variant py-gutter-xl md:py-section"
+        className="bg-surface-container-lowest border-y border-outline-variant py-16 md:py-section"
       >
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
           <div className="lg:col-span-6 order-2 lg:order-1 flex flex-col gap-gutter-lg md:gap-gutter-xl">
             <div className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+              <span className="font-label text-label-sm md:text-label-md text-tertiary">
                 DEPLOYMENT &amp; COMPLIANCE
               </span>
               <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
@@ -378,10 +378,10 @@ export function PlatformPage() {
       {/* Side-by-Side Comparison Matrix */}
       <section
         id="comparison"
-        className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section flex flex-col gap-gutter-lg"
+        className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section flex flex-col gap-gutter-lg"
       >
         <div className="max-w-2xl flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+          <span className="font-label text-label-sm md:text-label-md text-tertiary">
             ARCHITECTURE COMPARISON
           </span>
           <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
@@ -452,7 +452,7 @@ export function PlatformPage() {
       </section>
 
       {/* Bottom CTA Banner */}
-      <section className="bg-primary text-on-primary py-gutter-xl md:py-section">
+      <section className="bg-primary text-on-primary border-t-2 border-tertiary py-16 md:py-section">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl flex flex-col md:flex-row md:items-center justify-between gap-gutter-md md:gap-gutter-xl">
           <div className="max-w-2xl flex flex-col gap-gutter-sm">
             <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-primary text-balance">
@@ -473,3 +473,4 @@ export function PlatformPage() {
     </div>
   );
 }
+

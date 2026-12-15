@@ -14,6 +14,8 @@
   --color-on-tertiary: #FFFFFF;
   --color-tertiary-container: #DDF3EE;
   --color-on-tertiary-container: #104D48;
+  --color-teal-mist: #F2FAF8;
+  --color-teal-border: #C7E8E1;
   --color-error: #B91C1C;
   --color-on-error: #FFFFFF;
   --color-error-container: #FEE2E2;
@@ -58,7 +60,7 @@
   --spacing-gutter-md: 16px;
   --spacing-gutter-lg: 24px;
   --spacing-gutter-xl: 32px;
-  --spacing-section: 88px;
+  --spacing-section: 128px;
   --spacing-page-margin: 24px;
 
   /* Font Families */
@@ -157,6 +159,11 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+  }
+
+  ::selection {
+    background-color: #DDF3EE;
+    color: #104D48;
   }
 
   body {

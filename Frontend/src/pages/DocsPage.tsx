@@ -68,7 +68,7 @@ function renderBlock(block: DocBlock, index: number): ReactNode {
           className={`my-gutter-sm p-gutter-md rounded-md border flex flex-col gap-1 ${
             block.tone === 'warning'
               ? 'bg-warning-container/50 border-warning/40'
-              : 'bg-surface-container-low border-outline-variant'
+              : 'bg-teal-mist border-teal-border'
           }`}
         >
           <span className="font-label text-label-md text-on-surface">{block.title}</span>
@@ -115,7 +115,7 @@ function SidebarNav({ activeSlug, onNavigate }: { activeSlug: string; onNavigate
     <nav aria-label="Documentation" className="flex flex-col gap-gutter-lg">
       {DOC_GROUPS.map((group) => (
         <div key={group} className="flex flex-col gap-gutter-xs">
-          <span className="px-gutter-sm font-label text-label-sm text-on-surface-variant uppercase tracking-wider">
+          <span className="px-gutter-sm font-label text-label-sm text-tertiary uppercase tracking-wider">
             {group}
           </span>
           <div className="flex flex-col">
@@ -128,7 +128,7 @@ function SidebarNav({ activeSlug, onNavigate }: { activeSlug: string; onNavigate
                   onClick={onNavigate}
                   className={`px-gutter-sm py-1.5 rounded font-body text-body-md transition-colors duration-state-change ${
                     active
-                      ? 'bg-surface-container-low text-on-surface font-medium'
+                      ? 'bg-tertiary-container/70 text-on-tertiary-container font-medium'
                       : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low/60'
                   }`}
                 >

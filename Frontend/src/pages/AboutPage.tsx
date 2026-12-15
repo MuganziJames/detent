@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+﻿import { Link } from 'react-router-dom';
 
 const READINESS_METRICS = [
   { value: 'Vendor-Agnostic', label: 'Any MCP server, SDK, or HTTP API', tabular: false },
@@ -29,9 +29,9 @@ export function AboutPage() {
   return (
     <div className="pt-14 md:pt-20">
       {/* Single-Column Editorial Hero */}
-      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section">
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section">
         <div className="max-w-3xl flex flex-col gap-gutter-md">
-          <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+          <span className="font-label text-label-sm md:text-label-md text-tertiary">
             ABOUT DETENT
           </span>
           <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-on-surface text-balance">
@@ -45,7 +45,7 @@ export function AboutPage() {
       </section>
 
       {/* Architecture Readiness Strip */}
-      <section className="bg-surface-container-lowest border-y border-outline-variant py-gutter-xl md:py-section">
+      <section className="bg-surface-container-lowest border-y border-outline-variant py-16 md:py-section">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl grid grid-cols-2 lg:grid-cols-4 gap-gutter-md md:gap-gutter-lg">
           {READINESS_METRICS.map((metric) => (
             <div key={metric.label} className="flex flex-col gap-gutter-xs">
@@ -65,9 +65,9 @@ export function AboutPage() {
       </section>
 
       {/* Founder Thesis & Mechanical Detent Metaphor */}
-      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section flex flex-col gap-gutter-lg">
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section flex flex-col gap-gutter-lg">
         <div className="max-w-2xl flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+          <span className="font-label text-label-sm md:text-label-md text-tertiary">
             WHY WE BUILT DETENT
           </span>
           <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
@@ -93,7 +93,7 @@ export function AboutPage() {
       </section>
 
       {/* Early Access & Hiring Interest CTA */}
-      <section className="bg-primary text-on-primary py-gutter-xl md:py-section">
+      <section className="bg-primary text-on-primary border-t-2 border-tertiary py-16 md:py-section">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl flex flex-col md:flex-row md:items-center justify-between gap-gutter-md md:gap-gutter-xl">
           <div className="max-w-2xl flex flex-col gap-gutter-sm">
             <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-primary text-balance">
@@ -123,3 +123,4 @@ export function AboutPage() {
     </div>
   );
 }
+

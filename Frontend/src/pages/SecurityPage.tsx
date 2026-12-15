@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+﻿import { Link } from 'react-router-dom';
 
 const TOPOLOGIES = [
   {
@@ -51,9 +51,9 @@ export function SecurityPage() {
   return (
     <div className="pt-14 md:pt-20">
       {/* Split Hero with Architecture Summary Card */}
-      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
         <div className="lg:col-span-6 flex flex-col gap-gutter-md">
-          <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+          <span className="font-label text-label-sm md:text-label-md text-tertiary">
             SECURITY &amp; TRUST
           </span>
           <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-on-surface text-balance">
@@ -112,10 +112,10 @@ export function SecurityPage() {
       </section>
 
       {/* Deployment Topology */}
-      <section className="bg-surface-container-lowest border-y border-outline-variant py-gutter-xl md:py-section">
+      <section className="bg-surface-container-lowest border-y border-outline-variant py-16 md:py-section">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl flex flex-col gap-gutter-lg">
           <div className="flex flex-col gap-gutter-xs max-w-2xl">
-            <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+            <span className="font-label text-label-sm md:text-label-md text-tertiary">
               DEPLOYMENT TOPOLOGY
             </span>
             <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
@@ -157,10 +157,10 @@ export function SecurityPage() {
       {/* Zero-Training Guarantee & Cryptographic Controls */}
       <section
         id="privacy"
-        className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section flex flex-col gap-gutter-lg"
+        className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section flex flex-col gap-gutter-lg"
       >
         <div className="max-w-2xl flex flex-col gap-gutter-xs">
-          <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+          <span className="font-label text-label-sm md:text-label-md text-tertiary">
             CRYPTOGRAPHY &amp; ZERO-TRAINING GUARANTEE
           </span>
           <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
@@ -186,7 +186,7 @@ export function SecurityPage() {
       </section>
 
       {/* CTA Banner */}
-      <section className="bg-primary text-on-primary py-gutter-xl md:py-section">
+      <section className="bg-primary text-on-primary border-t-2 border-tertiary py-16 md:py-section">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl flex flex-col md:flex-row md:items-center justify-between gap-gutter-md">
           <div className="flex flex-col gap-gutter-xs">
             <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-primary">
@@ -207,3 +207,4 @@ export function SecurityPage() {
     </div>
   );
 }
+

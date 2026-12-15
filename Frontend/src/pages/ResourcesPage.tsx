@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+﻿import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { RESEARCH_ARTICLES, type ArticleCategory } from '../data/research';
 
@@ -39,9 +39,9 @@ export function ResourcesPage() {
   return (
     <div className="pt-14 md:pt-20">
       {/* Single-Column Editorial Hero */}
-      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section">
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section">
         <div className="max-w-3xl flex flex-col gap-gutter-md">
-          <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+          <span className="font-label text-label-sm md:text-label-md text-tertiary">
             RESEARCH &amp; FIELD NOTES
           </span>
           <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-on-surface text-balance">
@@ -59,7 +59,7 @@ export function ResourcesPage() {
       </section>
 
       {/* Featured Report Card */}
-      <section className="bg-surface-container-lowest border-y border-outline-variant py-gutter-xl md:py-section">
+      <section className="bg-surface-container-lowest border-y border-outline-variant py-16 md:py-section">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
           <div className="lg:col-span-7 flex flex-col gap-gutter-sm md:gap-gutter-md">
             <span className="font-label text-label-sm text-on-surface-variant">
@@ -95,7 +95,7 @@ export function ResourcesPage() {
       </section>
 
       {/* Filterable Publications Library */}
-      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section flex flex-col gap-gutter-lg md:gap-gutter-xl">
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section flex flex-col gap-gutter-lg md:gap-gutter-xl">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-gutter-md border-b border-outline-variant pb-gutter-md">
           <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface">
             Latest publications
@@ -156,7 +156,7 @@ export function ResourcesPage() {
       </section>
 
       {/* Architecture Readiness Metrics */}
-      <section className="bg-surface-container-lowest border-t border-outline-variant py-gutter-xl md:py-section">
+      <section className="bg-surface-container-lowest border-t border-outline-variant py-16 md:py-section">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl grid grid-cols-1 sm:grid-cols-3 gap-gutter-lg md:gap-gutter-xl">
           {ARCHITECTURE_METRICS.map((metric) => (
             <div key={metric.label} className="flex flex-col gap-gutter-xs">
@@ -176,7 +176,7 @@ export function ResourcesPage() {
       </section>
 
       {/* Research Digest CTA */}
-      <section className="bg-primary text-on-primary py-gutter-xl md:py-section">
+      <section className="bg-primary text-on-primary border-t-2 border-tertiary py-16 md:py-section">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl flex flex-col md:flex-row md:items-center justify-between gap-gutter-md md:gap-gutter-xl">
           <div className="max-w-xl flex flex-col gap-gutter-xs">
             <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-primary">
@@ -218,3 +218,4 @@ export function ResourcesPage() {
     </div>
   );
 }
+

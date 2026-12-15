@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CodeBlock } from '../components/CodeBlock';
 
@@ -85,9 +85,9 @@ export function FeaturesPage() {
   return (
     <div className="pt-14 md:pt-20">
       {/* Split Hero with Live Intercept Preview */}
-      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
+      <section className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
         <div className="lg:col-span-6 flex flex-col gap-gutter-md">
-          <span className="font-label text-label-sm md:text-label-md text-on-surface-variant">
+          <span className="font-label text-label-sm md:text-label-md text-tertiary">
             CAPABILITIES
           </span>
           <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-on-surface text-balance">
@@ -154,7 +154,7 @@ export function FeaturesPage() {
       {/* Pillar 1: Policy-as-Code Engine (Left Copy, Right YAML Visual) */}
       <section
         id="policy-engine"
-        className="scroll-mt-20 bg-surface-container-lowest border-y border-outline-variant py-gutter-xl md:py-section"
+        className="scroll-mt-20 bg-surface-container-lowest border-y border-outline-variant py-16 md:py-section"
       >
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
           <div className="lg:col-span-5 flex flex-col gap-gutter-sm">
@@ -178,7 +178,7 @@ export function FeaturesPage() {
       {/* Pillar 2: Prompt-Injection Firewall (Left Visual, Right Copy) */}
       <section
         id="injection-firewall"
-        className="scroll-mt-20 max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center"
+        className="scroll-mt-20 max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center"
       >
         <div className="lg:col-span-7 order-2 lg:order-1 p-gutter-md md:p-gutter-lg rounded-md bg-surface-container-lowest border border-outline-variant shadow-sm flex flex-col gap-gutter-sm">
           <div className="flex items-center justify-between border-b border-outline-variant pb-gutter-xs">
@@ -217,7 +217,7 @@ export function FeaturesPage() {
       {/* Pillar 3: Human Approvals (Left Copy, Right Interactive Slack-Style Card) */}
       <section
         id="human-approvals"
-        className="scroll-mt-20 bg-surface-container-lowest border-y border-outline-variant py-gutter-xl md:py-section"
+        className="scroll-mt-20 bg-surface-container-lowest border-y border-outline-variant py-16 md:py-section"
       >
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center">
           <div className="lg:col-span-5 flex flex-col gap-gutter-sm">
@@ -300,7 +300,7 @@ export function FeaturesPage() {
       {/* Pillar 4: Cryptographic Audit Ledger (Left Table Visual, Right Copy) */}
       <section
         id="audit-ledger"
-        className="scroll-mt-20 max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center"
+        className="scroll-mt-20 max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-center"
       >
         <div className="lg:col-span-7 order-2 lg:order-1 overflow-x-auto rounded-md bg-surface-container-lowest border border-outline-variant">
           <table className="w-full text-left border-collapse min-w-[520px]">
@@ -344,7 +344,7 @@ export function FeaturesPage() {
       </section>
 
       {/* Bottom CTA Banner */}
-      <section className="bg-primary text-on-primary py-gutter-xl md:py-section">
+      <section className="bg-primary text-on-primary border-t-2 border-tertiary py-16 md:py-section">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl flex flex-col md:flex-row md:items-center justify-between gap-gutter-md md:gap-gutter-xl">
           <div className="max-w-2xl flex flex-col gap-gutter-sm">
             <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-primary text-balance">
@@ -365,3 +365,4 @@ export function FeaturesPage() {
     </div>
   );
 }
+

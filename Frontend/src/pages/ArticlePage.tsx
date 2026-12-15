@@ -1,4 +1,4 @@
-import { Link, Navigate, useParams } from 'react-router-dom';
+﻿import { Link, Navigate, useParams } from 'react-router-dom';
 import { CodeBlock } from '../components/CodeBlock';
 import { getArticleBySlug, RESEARCH_ARTICLES } from '../data/research';
 
@@ -14,7 +14,7 @@ export function ArticlePage() {
 
   return (
     <div className="pt-14 md:pt-20">
-      <article className="max-w-4xl mx-auto px-gutter-md md:px-gutter-xl py-gutter-xl md:py-section flex flex-col gap-gutter-lg">
+      <article className="max-w-4xl mx-auto px-gutter-md md:px-gutter-xl py-16 md:py-section flex flex-col gap-gutter-lg">
         <Link
           to="/research"
           className="font-label text-label-md text-on-surface-variant hover:text-on-surface w-fit"
@@ -120,3 +120,4 @@ export function ArticlePage() {
     </div>
   );
 }
+

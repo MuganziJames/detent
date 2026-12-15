@@ -105,12 +105,12 @@ func TestPGIdempotencyAndUniquePartialIndexResourceLock(t *testing.T) {
 		}
 	}
 
-	// Move exec_2 -> EVALUATING -> SIGNING_DECISION -> EXECUTING (MUST fail with ErrResourceInFlight)
+	// Move exec_2 -> EVALUATING -> SIGNING_DECISION (MUST fail immediately with ErrResourceInFlight
+	// because idx_executions_active_resource_lock covers SIGNING_DECISION as well as EXECUTING).
 	_ = store.Transition(ctx, "exec_2", coordinator.StateReceived, coordinator.StateEvaluating, "")
-	_ = store.Transition(ctx, "exec_2", coordinator.StateEvaluating, coordinator.StateSigningDecision, "")
-	err = store.Transition(ctx, "exec_2", coordinator.StateSigningDecision, coordinator.StateExecuting, "")
+	err = store.Transition(ctx, "exec_2", coordinator.StateEvaluating, coordinator.StateSigningDecision, "")
 	if !errors.Is(err, idempotency.ErrResourceInFlight) {
-		t.Fatalf("expected ErrResourceInFlight on concurrent resource_key, got %v", err)
+		t.Fatalf("expected ErrResourceInFlight on concurrent resource_key at SIGNING_DECISION, got %v", err)
 	}
 }
 

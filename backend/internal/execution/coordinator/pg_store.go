@@ -29,6 +29,7 @@ type ExecutionRecord struct {
 	ResourceKey        string
 	IdempotencyKey     string
 	PayloadDigest      string
+	AmountMinor        int64
 	State              State
 	DecisionReceiptID  *string
 	OutcomeReceiptID   *string
@@ -52,12 +53,12 @@ func (s *PGStore) CreateOrResolve(ctx context.Context, rec ExecutionRecord) (ide
 	tag, err := s.pool.Exec(ctx, `
 		INSERT INTO executions (
 			execution_id, tenant_id, execution_context_id, agent_id, principal_id,
-			tool_name, manifest_version, resource_key, idempotency_key, payload_digest, state
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+			tool_name, manifest_version, resource_key, idempotency_key, payload_digest, amount_minor, state
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 		ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
 	`,
 		rec.ExecutionID, rec.TenantID, rec.ExecutionContextID, rec.AgentID, rec.PrincipalID,
-		rec.ToolName, rec.ManifestVersion, rec.ResourceKey, rec.IdempotencyKey, rec.PayloadDigest, string(rec.State),
+		rec.ToolName, rec.ManifestVersion, rec.ResourceKey, rec.IdempotencyKey, rec.PayloadDigest, rec.AmountMinor, string(rec.State),
 	)
 	if err != nil {
 		return idempotency.CheckResult{}, fmt.Errorf("insert execution: %w", err)
@@ -143,13 +144,13 @@ func (s *PGStore) Get(ctx context.Context, executionID string) (*ExecutionRecord
 	err := s.pool.QueryRow(ctx, `
 		SELECT execution_id, tenant_id, execution_context_id, agent_id, principal_id,
 		       tool_name, manifest_version, resource_key, idempotency_key, payload_digest,
-		       state, decision_receipt_id, outcome_receipt_id, last_error
+		       amount_minor, state, decision_receipt_id, outcome_receipt_id, last_error
 		FROM executions
 		WHERE execution_id = $1
 	`, executionID).Scan(
 		&r.ExecutionID, &r.TenantID, &r.ExecutionContextID, &r.AgentID, &r.PrincipalID,
 		&r.ToolName, &r.ManifestVersion, &r.ResourceKey, &r.IdempotencyKey, &r.PayloadDigest,
-		&stateStr, &r.DecisionReceiptID, &r.OutcomeReceiptID, &r.LastError,
+		&r.AmountMinor, &stateStr, &r.DecisionReceiptID, &r.OutcomeReceiptID, &r.LastError,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrExecutionNotFound
@@ -169,7 +170,7 @@ func (s *PGStore) List(ctx context.Context, limit int) ([]ExecutionRecord, error
 	rows, err := s.pool.Query(ctx, `
 		SELECT execution_id, tenant_id, execution_context_id, agent_id, principal_id,
 		       tool_name, manifest_version, resource_key, idempotency_key, payload_digest,
-		       state, decision_receipt_id, outcome_receipt_id, last_error
+		       amount_minor, state, decision_receipt_id, outcome_receipt_id, last_error
 		FROM executions
 		ORDER BY created_at DESC
 		LIMIT $1
@@ -186,7 +187,7 @@ func (s *PGStore) List(ctx context.Context, limit int) ([]ExecutionRecord, error
 		if err := rows.Scan(
 			&r.ExecutionID, &r.TenantID, &r.ExecutionContextID, &r.AgentID, &r.PrincipalID,
 			&r.ToolName, &r.ManifestVersion, &r.ResourceKey, &r.IdempotencyKey, &r.PayloadDigest,
-			&stateStr, &r.DecisionReceiptID, &r.OutcomeReceiptID, &r.LastError,
+			&r.AmountMinor, &stateStr, &r.DecisionReceiptID, &r.OutcomeReceiptID, &r.LastError,
 		); err != nil {
 			return nil, fmt.Errorf("scan execution: %w", err)
 		}

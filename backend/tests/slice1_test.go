@@ -194,7 +194,10 @@ func TestPairedReceiptsAndTwoLayerOfflineVerification(t *testing.T) {
 			PolicyEngine: "detent/cel",
 			PolicyID:     pol.PolicyID,
 			DecisionPath: "payouts/disburse_invoice/bounded_autonomy",
-			PolicyDigest: proofs.Digest{SHA256: "policy-digest"},
+			PolicyDigest: proofs.Digest{SHA256: proofs.ComputePolicyDigest(*pol)},
+		},
+		EvidenceRefs: []proofs.EvidenceRef{
+			{Relation: "state:erp_invoices:v1", Consistency: "FENCED", Digest: proofs.Digest{SHA256: snap.StateDigest}},
 		},
 		Decision: proofs.DecisionOutcome{
 			Verdict:     policy.VerdictAllow,

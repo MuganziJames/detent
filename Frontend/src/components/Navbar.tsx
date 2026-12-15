@@ -31,12 +31,12 @@ const PRODUCT_COLUMNS = [
     items: [
       {
         title: 'Policy-as-Code Engine',
-        desc: 'Deterministic YAML/CEL rules in <10ms',
+        desc: 'Deterministic CEL rules over fresh state',
         to: '/features#policy-engine',
       },
       {
         title: 'Prompt-Injection Firewall',
-        desc: 'Local ONNX scanner for hidden attacks',
+        desc: 'Field-level provenance & keyed-HMAC verification',
         to: '/features#injection-firewall',
       },
     ],
@@ -82,12 +82,12 @@ const SOLUTIONS_INDUSTRIES = [
 
 const SOLUTIONS_ROLES = [
   { title: 'For Engineering & AI Teams', desc: 'Zero-ripout MCP proxy & TypeScript SDK', to: '/docs' },
-  { title: 'For CISOs & Security', desc: 'VPC sidecar, ONNX firewall & mTLS', to: '/security' },
+  { title: 'For CISOs & Security', desc: 'VPC deployment, provenance checks & signed proofs', to: '/security' },
   { title: 'For CFOs & Risk Leaders', desc: 'Hard dollar caps & one-click approvals', to: '/features' },
 ];
 
 const RESOURCES_DOCS = [
-  { title: 'Architecture & Spec (v1.0 Soon)', desc: '24ms inline proxy pipeline', to: '/docs/introduction' },
+  { title: 'Architecture & Spec', desc: 'Stateful pre-flight & durable execution pipeline', to: '/docs/introduction' },
   { title: 'MCP Reverse Proxy Guide', desc: 'JSON-RPC drop-in & SDK middleware', to: '/docs/mcp-proxy' },
   { title: 'Policy-as-Code Syntax', desc: 'YAML rules, caps & velocity breakers', to: '/docs/policies' },
   { title: 'VPC Security & Latency', desc: 'Sidecar specs & fail-closed guarantees', to: '/docs/deployment' },

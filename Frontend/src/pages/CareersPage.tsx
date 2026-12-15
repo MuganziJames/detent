@@ -62,7 +62,7 @@ const HIRING_STEPS = [
   {
     step: '03',
     title: 'Team Loop',
-    description: 'Meet founders and teammates in SF or NYC.',
+    description: 'Meet founders and teammates remotely or in person.',
   },
   {
     step: '04',
@@ -87,7 +87,7 @@ export function CareersPage() {
           </h1>
           <p className="font-body text-body-md md:text-body-lg text-on-surface-variant max-w-prose text-pretty">
             A senior team of distributed systems engineers, AI security researchers, and designers
-            building deterministic guardrails for enterprise AI.
+            building transaction execution infrastructure for enterprise AI.
           </p>
           <div className="pt-gutter-xs md:pt-gutter-sm">
             <a

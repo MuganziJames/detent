@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { DetentLogo } from '../components/DetentLogo';
 
 export function LoginPage() {
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitted, setSubmitted] = useState(false);
@@ -12,6 +13,7 @@ export function LoginPage() {
     e.preventDefault();
     if (!email.trim() || !password.trim()) return;
     setSubmitted(true);
+    setTimeout(() => navigate('/console'), 400);
   }
 
   return (
@@ -42,8 +44,7 @@ export function LoginPage() {
 
         {submitted ? (
           <div className="p-gutter-md rounded bg-success-container text-on-success-container font-body text-body-md text-center">
-            Signed in as <span className="font-label">{email}</span>. Redirecting to the Live
-            Guardrail Console...
+            Signed in as <span className="font-label">{email}</span>. Opening your Detent Console...
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-sm md:gap-gutter-md">

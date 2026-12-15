@@ -144,7 +144,16 @@ type EvidenceBundle struct {
 	Policy         policy.Policy
 }
 
-// VerifyLayer2 re-validates snapshot freshness/skew, verifies input and snapshot digests,
+// ComputePolicyDigest hashes the full effective policy (ID, mode, rules, params) using RFC 8785 JCS.
+func ComputePolicyDigest(pol policy.Policy) string {
+	b, err := CanonicalizeJCS(pol)
+	if err != nil {
+		return SHA256Hex([]byte(pol.PolicyID))
+	}
+	return SHA256Hex(b)
+}
+
+// VerifyLayer2 re-validates snapshot freshness/skew, verifies input, snapshot, and policy digests,
 // and replays the exact CEL policy offline to confirm the recorded verdict.
 func VerifyLayer2(decision SignedReceipt, bundle EvidenceBundle, evaluatedAt time.Time) error {
 	var decBody DecisionReceipt
@@ -162,6 +171,24 @@ func VerifyLayer2(decision SignedReceipt, bundle EvidenceBundle, evaluatedAt tim
 	}
 	if SHA256Hex(inputBytes) != decBody.ProposedAction.ParametersDigest.SHA256 {
 		return fmt.Errorf("%w: proposed action digest", ErrEvidenceMismatch)
+	}
+
+	if decBody.PolicyBoundary.PolicyDigest.SHA256 != "" &&
+		ComputePolicyDigest(bundle.Policy) != decBody.PolicyBoundary.PolicyDigest.SHA256 {
+		return fmt.Errorf("%w: policy digest mismatch", ErrEvidenceMismatch)
+	}
+
+	if bundle.Snapshot.StateDigest != "" && len(decBody.EvidenceRefs) > 0 {
+		matched := false
+		for _, ref := range decBody.EvidenceRefs {
+			if ref.Digest.SHA256 == bundle.Snapshot.StateDigest {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return fmt.Errorf("%w: snapshot state digest not found in evidenceRefs", ErrEvidenceMismatch)
+		}
 	}
 
 	stateMap := make(map[string]any, len(bundle.Snapshot.Versions))

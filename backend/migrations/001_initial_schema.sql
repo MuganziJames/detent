@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS executions (
 -- Prevents concurrent conflicting executions on the same resource_key even across different idempotency keys.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_executions_active_resource_lock
     ON executions (tenant_id, resource_key)
-    WHERE state IN ('RESERVING', 'EXECUTING', 'UNKNOWN_OUTCOME');
+    WHERE state IN ('RESERVING', 'SIGNING_DECISION', 'EXECUTING', 'UNKNOWN_OUTCOME', 'COMPENSATING');
 
 CREATE INDEX IF NOT EXISTS idx_executions_tenant_state
     ON executions (tenant_id, state, updated_at DESC);

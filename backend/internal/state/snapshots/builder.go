@@ -61,7 +61,7 @@ func Build(
 		return nil, err
 	}
 
-	raw, err := json.Marshal(snap.Versions)
+	raw, err := canonicalJSON(snap.Versions)
 	if err != nil {
 		return nil, fmt.Errorf("marshal snapshot versions: %w", err)
 	}
@@ -69,4 +69,18 @@ func Build(
 	snap.StateDigest = hex.EncodeToString(sum[:])
 
 	return snap, nil
+}
+
+// canonicalJSON normalizes structs/maps through an intermediate generic representation
+// so object keys are serialized in deterministic lexicographical order (RFC 8785 compatible for ASCII keys).
+func canonicalJSON(v any) ([]byte, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var normalized any
+	if err := json.Unmarshal(b, &normalized); err != nil {
+		return nil, err
+	}
+	return json.Marshal(normalized)
 }

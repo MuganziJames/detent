@@ -97,7 +97,7 @@ rules:
     eyebrow: 'SOLUTIONS · HEALTHCARE REVENUE CYCLE',
     headline: 'HIPAA-ready guardrails for prior-auth and billing agents.',
     summary:
-      'Protect patient billing, prior-authorization submissions, and EHR write operations with local VPC ONNX scanning so protected health information never leaves your perimeter.',
+      'Protect patient billing, prior-authorization submissions, and EHR write operations with self-hosted VPC execution and keyed-HMAC tokenization so protected health information never leaves your perimeter.',
     failureModeTitle: 'Billing agent routes prior-auth PHI to an unapproved external endpoint',
     failureModeDescription:
       'An autonomous revenue-cycle agent attempts to transmit patient identifiers to an unallowlisted relay or submit high-cost prior authorizations without clinical review.',

@@ -1,4 +1,4 @@
-﻿import type { ExecutionOutcome } from './api';
+import type { ExecutionOutcome } from './api';
 
 export type Tone = 'good' | 'wait' | 'bad' | 'neutral';
 
@@ -11,6 +11,14 @@ export function plainStatus(e: ExecutionOutcome): { label: string; detail: strin
     case 'DENIED':
     case 'REJECTED':
       return { label: 'Stopped', detail: 'Blocked because it broke a rule.', tone: 'bad' };
+    case 'REFUSED':
+      return { label: 'Stopped for safety', detail: 'Could not safely verify records, so no money moved.', tone: 'bad' };
+    case 'ESCALATED':
+      return { label: 'Needs attention', detail: 'Flagged for your team to review manually.', tone: 'wait' };
+    case 'COMPENSATING':
+      return { label: 'Reversing', detail: 'Undoing this transaction right now.', tone: 'wait' };
+    case 'COMPENSATED':
+      return { label: 'Reversed', detail: 'Undone cleanly and funds returned.', tone: 'neutral' };
     case 'UNKNOWN_OUTCOME':
       return { label: 'Being double-checked', detail: 'We are confirming what happened. No duplicate payment will be made.', tone: 'wait' };
     default:
@@ -40,10 +48,14 @@ function findKey(obj: unknown, key: string): unknown {
 }
 
 export function amountOf(e: ExecutionOutcome): number | null {
+  if (typeof e.amount_minor === 'number' && e.amount_minor > 0) {
+    return e.amount_minor / 100;
+  }
   const raw = e.decision_receipt?.canonicalJson;
   if (!raw) return null;
   try {
-    const v = findKey(JSON.parse(raw), 'amount_minor');
+    const decoded = raw.trim().startsWith('{') ? raw : atob(raw);
+    const v = findKey(JSON.parse(decoded), 'amount_minor');
     return typeof v === 'number' ? v / 100 : null;
   } catch {
     return null;

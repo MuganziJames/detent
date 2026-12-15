@@ -8,7 +8,7 @@ const AUDIT_ROWS = [
   {
     tx: 'tx_9f82a10c',
     tool: 'stripe.create_refund({ amount_usd: 15000 })',
-    latency: '24ms',
+    latency: 'Deterministic',
     verdict: 'BLOCKED',
     verdictClass: 'bg-error-container text-on-error-container',
     hash: '9f82...a10c',
@@ -183,7 +183,7 @@ export function FeaturesPage() {
         <div className="lg:col-span-7 order-2 lg:order-1 p-gutter-md md:p-gutter-lg rounded-md bg-surface-container-lowest border border-outline-variant shadow-sm flex flex-col gap-gutter-sm">
           <div className="flex items-center justify-between border-b border-outline-variant pb-gutter-xs">
             <span className="font-mono text-mono-sm text-on-surface">
-              LOCAL ONNX SCANNER · 17ms · tx_9f82a10c
+              PROVENANCE CHECK · FENCED · tx_9f82a10c
             </span>
             <span className="px-gutter-sm py-0.5 rounded-full bg-error-container text-on-error-container font-label text-label-sm">
               Injection Blocked (0.96 &gt;= 0.88)
@@ -207,7 +207,7 @@ export function FeaturesPage() {
             Block hidden attacks inside tickets and PDFs
           </h2>
           <p className="font-body text-body-md text-on-surface-variant">
-            A local ONNX classifier scans untrusted tool context inside your VPC in ~9ms,
+            Deterministic field-level provenance verifies critical arguments against live system-of-record fields inside your VPC,
             catching indirect prompt injections without sending customer data to external LLM
             judges.
           </p>

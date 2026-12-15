@@ -146,7 +146,7 @@ export function PlatformPage() {
         </div>
       </section>
 
-      {/* Visual Architecture Split + 5-Stage 24ms Execution Lifecycle & Latency Graph */}
+      {/* Visual Architecture Split + 5-Stage Execution Lifecycle & Latency Profile */}
       <section
         id="architecture"
         className="bg-surface-container-lowest border-y border-outline-variant py-gutter-xl md:py-section"
@@ -168,7 +168,7 @@ export function PlatformPage() {
                   LATENCY DISTRIBUTION
                 </span>
                 <span className="font-mono text-label-sm text-on-surface tabular-nums">
-                  24ms p50 • 33ms p99
+                  In-process CEL • Measured via OTel
                 </span>
               </div>
 
@@ -176,7 +176,7 @@ export function PlatformPage() {
                 viewBox="0 0 380 130"
                 className="w-full h-32"
                 role="img"
-                aria-label="Latency distribution curve comparing Detent 24ms spike with LLM-as-a-Judge 500 to 2000ms tail"
+                aria-label="Latency profile comparing Detent in-process CEL evaluation with LLM-as-a-Judge 500 to 2000ms tail"
               >
                 <line x1="12" y1="104" x2="368" y2="104" stroke="#E4E4E7" strokeWidth="1" />
                 <line
@@ -202,7 +202,7 @@ export function PlatformPage() {
                   fontWeight="600"
                   fontFamily="DM Mono, monospace"
                 >
-                  Detent 24ms
+                  Detent CEL
                 </text>
                 <path
                   d="M130 104 C165 104, 195 62, 240 62 C285 62, 325 104, 360 104 Z"
@@ -227,7 +227,7 @@ export function PlatformPage() {
                   LLM-as-a-Judge (500-2,000ms)
                 </text>
                 <text x="46" y="120" textAnchor="middle" fill="#64748B" fontSize="10" fontFamily="DM Mono, monospace">
-                  24ms
+                  CEL
                 </text>
                 <text x="150" y="120" textAnchor="middle" fill="#64748B" fontSize="10" fontFamily="DM Mono, monospace">
                   500ms
@@ -420,7 +420,7 @@ export function PlatformPage() {
               </tr>
               <tr>
                 <td className="p-gutter-md font-title text-on-surface">Median Latency</td>
-                <td className="p-gutter-md font-mono text-on-surface">24ms p50</td>
+                <td className="p-gutter-md font-mono text-on-surface">In-process CEL</td>
                 <td className="p-gutter-md font-mono text-on-surface-variant">40-120ms</td>
                 <td className="p-gutter-md font-mono text-on-surface-variant">Async</td>
                 <td className="p-gutter-md font-mono text-on-surface-variant">500-2,000ms</td>
@@ -456,7 +456,7 @@ export function PlatformPage() {
         <div className="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl flex flex-col md:flex-row md:items-center justify-between gap-gutter-md md:gap-gutter-xl">
           <div className="max-w-2xl flex flex-col gap-gutter-sm">
             <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-primary text-balance">
-              Deploy deterministic guardrails in one day.
+              Deploy deterministic execution control in one day.
             </h2>
             <p className="font-body text-body-md md:text-body-lg text-inverse-on-surface">
               Schedule a technical walkthrough and see Detent govern your live agent workflows.

@@ -1,13 +1,27 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ConsoleLayout } from '../components/ConsoleLayout';
 import { Card, PageHeader, primaryBtn } from '../components/ConsoleUI';
-import { updatePolicyParams } from '../lib/api';
+import { getPolicyParams, updatePolicyParams } from '../lib/api';
 
 export function RulesPage() {
   const [mode, setMode] = useState<'enforce' | 'shadow'>('enforce');
   const [limit, setLimit] = useState('500');
   const [cap, setCap] = useState('50000');
   const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    getPolicyParams('POL-BOUNDED-PAYOUT@v1')
+      .then((ov) => {
+        if (ov.mode === 'shadow' || ov.mode === 'enforce') setMode(ov.mode);
+        const ceil = Number(ov.params?.autonomous_ceiling_minor);
+        if (!Number.isNaN(ceil) && ceil >= 0) setLimit(String(Math.round(ceil / 100)));
+        const vcap = Number(ov.params?.vendor_30d_cap_minor);
+        if (!Number.isNaN(vcap) && vcap >= 0) setCap(String(Math.round(vcap / 100)));
+      })
+      .catch(() => {
+        // Keep defaults when backend is offline.
+      });
+  }, []);
 
   async function save(e: FormEvent) {
     e.preventDefault();

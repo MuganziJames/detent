@@ -402,7 +402,7 @@ rules:
     reason: "24h agent velocity limit ($25,000) reached"
 
   - id: semantic_injection_block
-    onnx_classifier: "prompt_injection_v2"
+    provenance_check: "recipient_hmac == state.erp_invoices.verified_vendor_hmac"
     threshold: 0.88
     verdict: BLOCK`,
           },
@@ -419,7 +419,7 @@ rules:
           ['`reason`', 'Plain-English message returned to the agent'],
           ['`approvers`', 'Who can approve a HOLD'],
           ['`channel`', 'Where the approval card is posted'],
-          ['`onnx_classifier`', 'Name of a local classifier to run instead of a condition'],
+          ['`provenance_check`', 'Field-level provenance expression verified against system-of-record state'],
           ['`threshold`', 'Score at or above which the classifier rule fires'],
         ],
       },
@@ -454,7 +454,7 @@ rules:
       {
         type: 'list',
         items: [
-          'The classifier runs locally with ONNX. Customer text is not sent to an external model.',
+          'All policy and provenance checks run in-process inside your VPC. Customer data is never sent to an external model.',
           'It runs in parallel with policy evaluation and adds roughly 9ms.',
           'It returns a score between 0 and 1. Your rule decides what score blocks a call.',
         ],
@@ -468,7 +468,7 @@ rules:
             lang: 'yaml',
             code: `rules:
   - id: semantic_injection_block
-    onnx_classifier: "prompt_injection_v2"
+    provenance_check: "recipient_hmac == state.erp_invoices.verified_vendor_hmac"
     threshold: 0.88
     verdict: BLOCK`,
           },

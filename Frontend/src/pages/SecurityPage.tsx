@@ -1,4 +1,4 @@
-﻿import { Link } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 
 const TOPOLOGIES = [
   {
@@ -11,14 +11,14 @@ const TOPOLOGIES = [
   {
     name: 'Customer VPC Sidecar',
     isolation: 'Runs inside your AWS / GCP / Azure VPC',
-    latency: '<15ms local loopback',
+    latency: 'Measured per VPC topology via OpenTelemetry',
     setup: 'Helm chart / Docker container',
     bestFor: 'Regulated fintech, health, and enterprise AI teams',
   },
   {
     name: 'Air-Gapped On-Prem',
-    isolation: 'Zero external egress, local ONNX weights',
-    latency: '<10ms on-host',
+    isolation: 'Zero external egress, in-process CEL engine',
+    latency: 'Measured on-host via OpenTelemetry',
     setup: 'Signed OCI bundle + offline license',
     bestFor: 'Core banking and defense-grade perimeters',
   },
@@ -60,7 +60,7 @@ export function SecurityPage() {
             Built to run inside your strictest security perimeter.
           </h1>
           <p className="font-body text-body-md md:text-body-lg text-on-surface-variant text-pretty">
-            Detent is engineered for SOC 2 &amp; HIPAA Ready deployments with local ONNX scanning,
+            Detent is engineered for SOC 2 &amp; HIPAA Ready deployments with self-hosted VPC execution,
             cryptographic receipts, and fail-closed financial controls.
           </p>
           <div className="flex flex-col sm:flex-row gap-gutter-sm pt-gutter-xs">
@@ -167,7 +167,7 @@ export function SecurityPage() {
             Your transaction payloads never train external models
           </h2>
           <p className="font-body text-body-md text-on-surface-variant">
-            Detent runs its prompt-injection verifier locally via ONNX inside your deployment
+            Detent evaluates CEL policies and field-level provenance deterministically inside your deployment
             boundary. Sensitive fields (PANs, SSNs, IBANs) are redacted before indexing.
           </p>
         </div>

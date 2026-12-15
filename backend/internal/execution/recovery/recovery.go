@@ -7,10 +7,11 @@ import (
 )
 
 type Outcome struct {
-	Resolved    bool
-	Escalated   bool
-	UpstreamRef string
-	Status      string
+	Resolved     bool
+	Escalated    bool
+	UpstreamRef  string
+	Status       string
+	EffectDigest string
 }
 
 // ReconcileUnknown queries the upstream adapter only if reconciliation is supported;
@@ -33,9 +34,10 @@ func ReconcileUnknown(
 		return Outcome{Resolved: false, Escalated: true, Status: "ESCALATED"}, nil
 	}
 	return Outcome{
-		Resolved:    true,
-		Escalated:   false,
-		UpstreamRef: res.UpstreamRef,
-		Status:      res.Status,
+		Resolved:     true,
+		Escalated:    false,
+		UpstreamRef:  res.UpstreamRef,
+		Status:       res.Status,
+		EffectDigest: res.EffectDigest,
 	}, nil
 }

@@ -13,13 +13,24 @@ export interface SignedReceipt {
 
 export interface ExecutionOutcome {
   execution_id: string;
+  tool?: string;
+  amount_minor?: number;
   state: string;
   verdict: string;
+  shadow_verdict?: string;
   reason_codes?: string[];
   upstream_ref?: string;
   decision_receipt?: SignedReceipt;
   outcome_receipt?: SignedReceipt;
   idempotent_hit?: boolean;
+}
+
+export interface PolicyParamsResponse {
+  tenant_id: string;
+  policy_id: string;
+  mode: 'shadow' | 'enforce';
+  params: Record<string, unknown>;
+  updated_by?: string;
 }
 
 export async function checkBackendHealth(): Promise<boolean> {
@@ -78,6 +89,12 @@ export async function submitApproval(params: {
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data as ExecutionOutcome;
+}
+
+export async function getPolicyParams(policyId: string): Promise<PolicyParamsResponse> {
+  const res = await fetch(`${API_BASE}/v1/policies/${encodeURIComponent(policyId)}/params`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as PolicyParamsResponse;
 }
 
 export async function updatePolicyParams(

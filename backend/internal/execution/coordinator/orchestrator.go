@@ -50,8 +50,10 @@ type ExecuteCommand struct {
 type ExecuteOutcome struct {
 	ExecutionID     string                `json:"execution_id"`
 	Tool            string                `json:"tool,omitempty"`
+	AmountMinor     int64                 `json:"amount_minor,omitempty"`
 	State           State                 `json:"state"`
 	Verdict         policy.Verdict        `json:"verdict"`
+	ShadowVerdict   policy.Verdict        `json:"shadow_verdict,omitempty"`
 	ReasonCodes     []string              `json:"reason_codes"`
 	UpstreamRef     string                `json:"upstream_ref,omitempty"`
 	DecisionReceipt *proofs.SignedReceipt `json:"decision_receipt,omitempty"`
@@ -68,12 +70,13 @@ type ApprovalCommand struct {
 }
 
 type execEntry struct {
-	rec             ExecutionRecord
-	cmd             ExecuteCommand
-	tokenizedInput  map[string]any
-	outcome         ExecuteOutcome
-	receipts        []proofs.SignedReceipt
-	budgetReserved  int64
+	rec                 ExecutionRecord
+	cmd                 ExecuteCommand
+	tokenizedInput      map[string]any
+	outcome             ExecuteOutcome
+	receipts            []proofs.SignedReceipt
+	budgetReserved      int64
+	budgetReservationID string
 }
 
 // Orchestrator coordinates the full Detent lifecycle:
@@ -366,6 +369,7 @@ func (o *Orchestrator) Execute(ctx context.Context, cmd ExecuteCommand) (Execute
 	resLockKey := cmd.Caller.TenantID + ":" + resourceKey
 
 	// Step 1: 5-Case Idempotency check (PostgreSQL-backed when attached, else in-memory).
+	amtMinor := extractInt64(tokenized["amount_minor"])
 	if o.pgExec != nil {
 		execID := newID("exec")
 		pgRec := ExecutionRecord{
@@ -379,6 +383,7 @@ func (o *Orchestrator) Execute(ctx context.Context, cmd ExecuteCommand) (Execute
 			ResourceKey:        resourceKey,
 			IdempotencyKey:     cmd.IdempotencyKey,
 			PayloadDigest:      payloadDigest,
+			AmountMinor:        amtMinor,
 			State:              StateReceived,
 		}
 		check, err := o.pgExec.CreateOrResolve(ctx, pgRec)
@@ -441,6 +446,7 @@ func (o *Orchestrator) Execute(ctx context.Context, cmd ExecuteCommand) (Execute
 			ResourceKey:        resourceKey,
 			IdempotencyKey:     cmd.IdempotencyKey,
 			PayloadDigest:      payloadDigest,
+			AmountMinor:        amtMinor,
 			State:              StateReceived,
 		},
 		cmd:            cmd,
@@ -477,6 +483,21 @@ func (o *Orchestrator) SubmitApproval(ctx context.Context, cmd ApprovalCommand) 
 	if entry.rec.State != StateAwaitingApproval {
 		o.mu.Unlock()
 		return ExecuteOutcome{}, fmt.Errorf("execution %s is in state %s, not AWAITING_APPROVAL", cmd.ExecutionID, entry.rec.State)
+	}
+	if o.pgAppr != nil {
+		o.mu.Unlock()
+		err := o.pgAppr.ConsumeApproval(ctx, approvals.Approval{
+			Key:         key,
+			ExecutionID: entry.rec.ExecutionID,
+			TenantID:    entry.rec.TenantID,
+			ApproverID:  cmd.ApproverID,
+			RequesterID: entry.rec.PrincipalID,
+			Decision:    cmd.Decision,
+		}, true)
+		if err != nil {
+			return ExecuteOutcome{}, err
+		}
+		o.mu.Lock()
 	}
 	o.consumedApprovals[key] = true
 
@@ -541,11 +562,15 @@ func (o *Orchestrator) Compensate(ctx context.Context, executionID, reason strin
 	// Release reserved budget on successful compensation.
 	bucketKey := entry.rec.TenantID + ":vendor_30d"
 	o.mu.Lock()
+	resID := entry.budgetReservationID
 	if entry.budgetReserved > 0 {
 		o.vendorReserved[bucketKey] -= entry.budgetReserved
 		entry.budgetReserved = 0
 	}
 	o.mu.Unlock()
+	if o.pgBudgets != nil && resID != "" {
+		_ = o.pgBudgets.Release(ctx, resID)
+	}
 
 	o.setState(entry, StateCompensated)
 	signedOut := o.signOutcome(entry, decReceipt, "executed", compRef, "compensated:"+compRef)
@@ -560,10 +585,8 @@ func (o *Orchestrator) runPipeline(
 	payloadDigest string,
 	isPostApproval bool,
 ) (ExecuteOutcome, error) {
-	now := time.Now().UTC()
-
 	if !isPostApproval {
-		o.setState(entry, StateEvaluating)
+		_ = o.setState(entry, StateEvaluating)
 	}
 
 	// Step 2: Fetch fresh cross-system state snapshot via singleflight coalescer.
@@ -575,6 +598,7 @@ func (o *Orchestrator) runPipeline(
 	if err != nil {
 		return o.failClosedRefuse(entry, resLockKey, payloadDigest, "state_fetch_failed:erp_invoices")
 	}
+	erpObservedAt := time.Now().UTC()
 
 	crmResp, err := o.fetcher.Fetch(ctx, o.adapter, connectors.FetchStateRequest{
 		TenantID:   entry.rec.TenantID,
@@ -584,6 +608,8 @@ func (o *Orchestrator) runPipeline(
 	if err != nil {
 		return o.failClosedRefuse(entry, resLockKey, payloadDigest, "state_fetch_failed:crm_accounts")
 	}
+	crmObservedAt := time.Now().UTC()
+	now := time.Now().UTC()
 
 	activeManifest, activeBasePol := o.resolveTool(entry.rec.ToolName)
 	erpConsistency := snapshots.ConsistencyObserved
@@ -600,8 +626,8 @@ func (o *Orchestrator) runPipeline(
 			{SourceID: "crm_accounts", MaxAge: 60 * time.Second, RequiredConsistency: snapshots.ConsistencyObserved},
 		},
 		[]snapshots.SourceVersion{
-			{SourceID: "erp_invoices", Version: erpResp.Version, ObservedAt: now, SourceUpdatedAt: erpResp.SourceUpdatedAt, ConsistencyLevel: erpConsistency, Data: erpResp.Data},
-			{SourceID: "crm_accounts", Version: crmResp.Version, ObservedAt: now, SourceUpdatedAt: crmResp.SourceUpdatedAt, ConsistencyLevel: snapshots.ConsistencyObserved, Data: crmResp.Data},
+			{SourceID: "erp_invoices", Version: erpResp.Version, ObservedAt: erpObservedAt, SourceUpdatedAt: erpResp.SourceUpdatedAt, ConsistencyLevel: erpConsistency, Data: erpResp.Data},
+			{SourceID: "crm_accounts", Version: crmResp.Version, ObservedAt: crmObservedAt, SourceUpdatedAt: crmResp.SourceUpdatedAt, ConsistencyLevel: snapshots.ConsistencyObserved, Data: crmResp.Data},
 		},
 	)
 	if err != nil {
@@ -669,7 +695,10 @@ func (o *Orchestrator) runPipeline(
 	}
 
 	// Step 4: RESERVING (FENCED ERP ETag lock when declared + atomic aggregate budget reservation).
-	o.setState(entry, StateReserving)
+	if err := o.setState(entry, StateReserving); err != nil {
+		o.releaseResourceLock(resLockKey)
+		return ExecuteOutcome{}, err
+	}
 	if o.BeforePreCommitHook != nil {
 		o.BeforePreCommitHook(entry.rec.ResourceKey)
 	}
@@ -681,22 +710,52 @@ func (o *Orchestrator) runPipeline(
 	}
 
 	vendorCap := extractInt64(effectivePol.Params["vendor_30d_cap_minor"])
-	o.mu.Lock()
-	if vendorCap > 0 && (o.vendorReserved[bucketKey]+amountMinor) > vendorCap {
+	if o.pgBudgets != nil && vendorCap > 0 && amountMinor > 0 {
+		winStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+		winEnd := winStart.AddDate(0, 1, 0)
+		resID := newID("res")
+		if err := o.pgBudgets.Reserve(ctx, budgets.ReserveRequest{
+			ReservationID: resID,
+			ExecutionID:   entry.rec.ExecutionID,
+			TenantID:      entry.rec.TenantID,
+			BucketKey:     "vendor_30d",
+			WindowStart:   winStart,
+			WindowEnd:     winEnd,
+			LimitMinor:    vendorCap,
+			AmountMinor:   amountMinor,
+		}); err != nil {
+			o.adapter.UnlockInvoice(entry.rec.ResourceKey)
+			_ = o.setState(entry, StateDenied)
+			o.releaseResourceLock(resLockKey)
+			signedDec := o.signDecision(entry, effectivePol, snap, payloadDigest, policy.EvalResult{
+				PolicyID:    effectivePol.PolicyID,
+				Verdict:     policy.VerdictDeny,
+				ReasonCodes: []string{budgets.ErrBudgetExceeded.Error()},
+			})
+			return o.finishOutcome(entry, StateDenied, policy.VerdictDeny, []string{"budget_exceeded"}, "", &signedDec, nil), nil
+		}
+		o.mu.Lock()
+		entry.budgetReservationID = resID
+		entry.budgetReserved = amountMinor
 		o.mu.Unlock()
-		o.adapter.UnlockInvoice(entry.rec.ResourceKey)
-		o.setState(entry, StateDenied)
-		o.releaseResourceLock(resLockKey)
-		signedDec := o.signDecision(entry, effectivePol, snap, payloadDigest, policy.EvalResult{
-			PolicyID:    effectivePol.PolicyID,
-			Verdict:     policy.VerdictDeny,
-			ReasonCodes: []string{budgets.ErrBudgetExceeded.Error()},
-		})
-		return o.finishOutcome(entry, StateDenied, policy.VerdictDeny, []string{"budget_exceeded"}, "", &signedDec, nil), nil
+	} else {
+		o.mu.Lock()
+		if vendorCap > 0 && (o.vendorReserved[bucketKey]+amountMinor) > vendorCap {
+			o.mu.Unlock()
+			o.adapter.UnlockInvoice(entry.rec.ResourceKey)
+			_ = o.setState(entry, StateDenied)
+			o.releaseResourceLock(resLockKey)
+			signedDec := o.signDecision(entry, effectivePol, snap, payloadDigest, policy.EvalResult{
+				PolicyID:    effectivePol.PolicyID,
+				Verdict:     policy.VerdictDeny,
+				ReasonCodes: []string{budgets.ErrBudgetExceeded.Error()},
+			})
+			return o.finishOutcome(entry, StateDenied, policy.VerdictDeny, []string{"budget_exceeded"}, "", &signedDec, nil), nil
+		}
+		o.vendorReserved[bucketKey] += amountMinor
+		entry.budgetReserved = amountMinor
+		o.mu.Unlock()
 	}
-	o.vendorReserved[bucketKey] += amountMinor
-	entry.budgetReserved = amountMinor
-	o.mu.Unlock()
 
 	// Step 5: SIGNING_DECISION (only AFTER pre-commit reservation succeeded).
 	o.setState(entry, StateSigningDecision)
@@ -716,10 +775,14 @@ func (o *Orchestrator) runPipeline(
 		// Deterministic rejection: safe to unlock ERP & release budget.
 		o.adapter.UnlockInvoice(entry.rec.ResourceKey)
 		o.mu.Lock()
+		resID := entry.budgetReservationID
 		o.vendorReserved[bucketKey] -= entry.budgetReserved
 		entry.budgetReserved = 0
 		o.mu.Unlock()
-		o.setState(entry, StateDenied)
+		if o.pgBudgets != nil && resID != "" {
+			_ = o.pgBudgets.Release(ctx, resID)
+		}
+		_ = o.setState(entry, StateDenied)
 		o.releaseResourceLock(resLockKey)
 		signedOut := o.signOutcome(entry, signedDec, "refused", "", "deterministic_reject")
 		return o.finishOutcome(entry, StateDenied, evalRes.Verdict, []string{"upstream_deterministic_reject"}, "", &signedDec, &signedOut), nil
@@ -727,28 +790,51 @@ func (o *Orchestrator) runPipeline(
 
 	if errors.Is(execErr, reference.ErrUpstreamTimeout) {
 		// Scenario 6: UNKNOWN_OUTCOME -> NEVER auto-unlock ERP or release budget; reconcile instead!
-		o.setState(entry, StateUnknownOutcome)
+		_ = o.setState(entry, StateUnknownOutcome)
 		recOut, recErr := recovery.ReconcileUnknown(ctx, o.adapter, entry.rec.TenantID, entry.rec.IdempotencyKey)
 		if recErr == nil && recOut.Resolved {
-			o.setState(entry, StateCommitted)
+			_ = o.setState(entry, StateCommitted)
+			if o.pgBudgets != nil && entry.budgetReservationID != "" {
+				_ = o.pgBudgets.Commit(ctx, entry.budgetReservationID)
+			}
 			o.releaseResourceLock(resLockKey)
-			signedOut := o.signOutcome(entry, signedDec, "executed", recOut.UpstreamRef, recOut.UpstreamRef)
+			effect := recOut.EffectDigest
+			if effect == "" {
+				effect = recOut.UpstreamRef
+			}
+			signedOut := o.signOutcome(entry, signedDec, "executed", recOut.UpstreamRef, effect)
 			return o.finishOutcome(entry, StateCommitted, evalRes.Verdict, []string{"reconciled_after_timeout"}, recOut.UpstreamRef, &signedDec, &signedOut), nil
 		}
-		o.setState(entry, StateEscalated)
+		if o.pgOutbox != nil {
+			_ = o.pgOutbox.Enqueue(ctx, outbox.Job{
+				JobID:       newID("job"),
+				ExecutionID: entry.rec.ExecutionID,
+				TenantID:    entry.rec.TenantID,
+				JobType:     outbox.JobReconcile,
+				PayloadJSON: []byte(`{"reason":"upstream_timeout"}`),
+				MaxAttempts: 5,
+				RunAfter:    time.Now().UTC().Add(5 * time.Second),
+			})
+		}
+		_ = o.setState(entry, StateEscalated)
 		return o.finishOutcome(entry, StateEscalated, evalRes.Verdict, []string{"unknown_outcome_escalated"}, "", &signedDec, nil), nil
 	}
 
 	if execErr != nil {
-		o.setState(entry, StateEscalated)
+		_ = o.setState(entry, StateEscalated)
 		return o.finishOutcome(entry, StateEscalated, evalRes.Verdict, []string{execErr.Error()}, "", &signedDec, nil), nil
 	}
 
 	// Step 7: COMMITTED + Outcome Receipt (separate Executor Ed25519 key).
-	o.setState(entry, StateCommitted)
+	_ = o.setState(entry, StateCommitted)
+	if o.pgBudgets != nil && entry.budgetReservationID != "" {
+		_ = o.pgBudgets.Commit(ctx, entry.budgetReservationID)
+	}
 	o.releaseResourceLock(resLockKey)
 	signedOut := o.signOutcome(entry, signedDec, "executed", execResp.UpstreamRef, execResp.EffectDigest)
-	return o.finishOutcome(entry, StateCommitted, evalRes.Verdict, evalRes.ReasonCodes, execResp.UpstreamRef, &signedDec, &signedOut), nil
+	out := o.finishOutcome(entry, StateCommitted, evalRes.Verdict, evalRes.ReasonCodes, execResp.UpstreamRef, &signedDec, &signedOut)
+	out.ShadowVerdict = evalRes.ShadowVerdict
+	return out, nil
 }
 
 // HandleOutboxJob processes async RECONCILE / COMPENSATE jobs claimed by the background outbox worker.
@@ -782,6 +868,7 @@ func (o *Orchestrator) ListExecutions(limit int) []ExecuteOutcome {
 				item := ExecuteOutcome{
 					ExecutionID: rec.ExecutionID,
 					Tool:        rec.ToolName,
+					AmountMinor: rec.AmountMinor,
 					State:       rec.State,
 				}
 				if o.pgReceipts != nil {
@@ -928,7 +1015,7 @@ func (o *Orchestrator) signDecision(
 			PolicyEngine: "detent/cel",
 			PolicyID:     pol.PolicyID,
 			DecisionPath: entry.rec.ToolName,
-			PolicyDigest: proofs.Digest{SHA256: proofs.SHA256Hex([]byte(pol.PolicyID))},
+			PolicyDigest: proofs.Digest{SHA256: proofs.ComputePolicyDigest(pol)},
 		},
 		EvidenceRefs: evRefs,
 		Decision: proofs.DecisionOutcome{
@@ -984,14 +1071,19 @@ func (o *Orchestrator) signOutcome(
 	return signed
 }
 
-func (o *Orchestrator) setState(entry *execEntry, next State) {
+func (o *Orchestrator) setState(entry *execEntry, next State) error {
 	o.mu.Lock()
 	prev := entry.rec.State
-	entry.rec.State = next
 	o.mu.Unlock()
 	if o.pgExec != nil && prev != next {
-		_ = o.pgExec.Transition(context.Background(), entry.rec.ExecutionID, prev, next, "")
+		if err := o.pgExec.Transition(context.Background(), entry.rec.ExecutionID, prev, next, ""); err != nil {
+			return err
+		}
 	}
+	o.mu.Lock()
+	entry.rec.State = next
+	o.mu.Unlock()
+	return nil
 }
 
 func (o *Orchestrator) releaseResourceLock(resLockKey string) {
@@ -1012,6 +1104,7 @@ func (o *Orchestrator) finishOutcome(
 	res := ExecuteOutcome{
 		ExecutionID:     entry.rec.ExecutionID,
 		Tool:            entry.rec.ToolName,
+		AmountMinor:     entry.rec.AmountMinor,
 		State:           st,
 		Verdict:         verdict,
 		ReasonCodes:     reasons,

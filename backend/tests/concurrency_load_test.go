@@ -77,6 +77,9 @@ func TestConcurrency64ParallelActivities(t *testing.T) {
 			t.Fatalf("connect pg: %v", err)
 		}
 		defer pool.Close()
+		if err := db.RunMigrations(ctx, pool, filepath.Join("..", "migrations")); err != nil {
+			t.Fatalf("run migrations: %v", err)
+		}
 		orch.AttachPostgres(pool)
 	}
 

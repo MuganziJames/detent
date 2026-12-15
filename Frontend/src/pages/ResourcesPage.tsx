@@ -12,7 +12,7 @@ const FILTER_TABS: { value: ResourceFilter; label: string }[] = [
 ];
 
 const ARCHITECTURE_METRICS = [
-  { value: '<35ms', label: 'Target median verification latency SLA', tabular: true },
+  { value: '100%', label: 'Fail-closed on stale or missing state', tabular: true },
   { value: '100%', label: 'Cryptographic SHA-256 audit receipt coverage', tabular: true },
   { value: '1 Day', label: 'Zero-ripout MCP gateway deployment', tabular: false },
 ];

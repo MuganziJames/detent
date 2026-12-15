@@ -38,7 +38,28 @@ func NewHandler(orch *coordinator.Orchestrator) http.Handler {
 	mux.HandleFunc("GET /v1/receipts/{execution_id}", s.handleGetReceipts)
 	mux.HandleFunc("POST /v1/receipts/verify", s.handleVerifyReceipt)
 	mux.HandleFunc("POST /mcp", s.handleMCP)
-	return withRecover(withCORS(withBodyLimit(1<<20, mux)))
+	return withRecover(withCORS(withAuth(withBodyLimit(1<<20, mux))))
+}
+
+// withAuth enforces HMAC-SHA256 workload bearer tokens across all /v1/* (except /v1/keys)
+// and /mcp routes whenever DETENT_AUTH_SECRET is configured.
+func withAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authSecret := os.Getenv("DETENT_AUTH_SECRET")
+		if authSecret == "" || r.Method == http.MethodOptions {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/v1/keys" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if _, err := identity.VerifyWorkloadToken(r.Header.Get("Authorization"), []byte(authSecret), time.Now().UTC()); err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func withRecover(next http.Handler) http.Handler {

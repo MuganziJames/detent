@@ -160,3 +160,38 @@ func (s *PGStore) Get(ctx context.Context, executionID string) (*ExecutionRecord
 	r.State = State(stateStr)
 	return &r, nil
 }
+
+// List returns the most recent executions ordered newest-first from PostgreSQL.
+func (s *PGStore) List(ctx context.Context, limit int) ([]ExecutionRecord, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT execution_id, tenant_id, execution_context_id, agent_id, principal_id,
+		       tool_name, manifest_version, resource_key, idempotency_key, payload_digest,
+		       state, decision_receipt_id, outcome_receipt_id, last_error
+		FROM executions
+		ORDER BY created_at DESC
+		LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list executions: %w", err)
+	}
+	defer rows.Close()
+
+	var out []ExecutionRecord
+	for rows.Next() {
+		var r ExecutionRecord
+		var stateStr string
+		if err := rows.Scan(
+			&r.ExecutionID, &r.TenantID, &r.ExecutionContextID, &r.AgentID, &r.PrincipalID,
+			&r.ToolName, &r.ManifestVersion, &r.ResourceKey, &r.IdempotencyKey, &r.PayloadDigest,
+			&stateStr, &r.DecisionReceiptID, &r.OutcomeReceiptID, &r.LastError,
+		); err != nil {
+			return nil, fmt.Errorf("scan execution: %w", err)
+		}
+		r.State = State(stateStr)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

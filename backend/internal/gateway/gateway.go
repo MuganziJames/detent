@@ -3,6 +3,7 @@ package gateway
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/detent-dev/detent/internal/execution/idempotency"
 	"github.com/detent-dev/detent/internal/identity"
 	"github.com/detent-dev/detent/internal/policy"
+	"github.com/detent-dev/detent/internal/proofs"
 )
 
 type Server struct {
@@ -23,14 +25,53 @@ func NewHandler(orch *coordinator.Orchestrator) http.Handler {
 	s := &Server{orch: orch}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /readyz", s.handleReady)
+	mux.HandleFunc("GET /v1/keys", s.handleGetKeys)
+	mux.HandleFunc("GET /v1/manifests", s.handleListManifests)
 	mux.HandleFunc("GET /v1/executions", s.handleListExecutions)
 	mux.HandleFunc("POST /v1/execute", s.handleExecute)
 	mux.HandleFunc("GET /v1/executions/{id}", s.handleGetExecution)
+	mux.HandleFunc("POST /v1/executions/{id}/compensate", s.handleCompensate)
 	mux.HandleFunc("POST /v1/approvals", s.handleApproval)
+	mux.HandleFunc("GET /v1/policies/{policy_id}/params", s.handleGetPolicyParams)
 	mux.HandleFunc("PUT /v1/policies/{policy_id}/params", s.handleUpdatePolicyParams)
 	mux.HandleFunc("GET /v1/receipts/{execution_id}", s.handleGetReceipts)
+	mux.HandleFunc("POST /v1/receipts/verify", s.handleVerifyReceipt)
 	mux.HandleFunc("POST /mcp", s.handleMCP)
-	return withCORS(mux)
+	return withRecover(withCORS(withBodyLimit(1<<20, mux)))
+}
+
+func withRecover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("panic recovered on %s %s: %v", r.Method, r.URL.Path, rec)
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal server error"})
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func withBodyLimit(maxBytes int64, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
+	if s.orch == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not_ready", "reason": "orchestrator_nil"})
+		return
+	}
+	if err := s.orch.Ping(r.Context()); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not_ready", "reason": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 }
 
 func withCORS(next http.Handler) http.Handler {
@@ -43,6 +84,88 @@ func withCORS(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleGetKeys(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"keys": s.orch.PublicKeys(),
+	})
+}
+
+func (s *Server) handleListManifests(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"manifests": s.orch.Manifests(),
+	})
+}
+
+func (s *Server) handleGetPolicyParams(w http.ResponseWriter, r *http.Request) {
+	policyID := r.PathValue("policy_id")
+	tenantID := r.URL.Query().Get("tenant_id")
+	if tenantID == "" {
+		tenantID = "default"
+	}
+	ov, err := s.orch.ParamStore().GetOverride(r.Context(), tenantID, policyID)
+	if err == nil && ov != nil {
+		writeJSON(w, http.StatusOK, ov)
+		return
+	}
+	// Fall back to base policy defaults if no DB override has been saved yet.
+	if base := s.orch.GetPolicy(policyID); base != nil {
+		writeJSON(w, http.StatusOK, policy.ParamOverride{
+			TenantID:  tenantID,
+			PolicyID:  base.PolicyID,
+			Mode:      base.Mode,
+			Params:    base.Params,
+			UpdatedBy: "git-default",
+		})
+		return
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "policy not found"})
+}
+
+func (s *Server) handleCompensate(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	out, err := s.orch.Compensate(r.Context(), id, req.Reason)
+	if err != nil {
+		if errors.Is(err, coordinator.ErrExecutionNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		if errors.Is(err, coordinator.ErrToolNotCompensatable) || errors.Is(err, coordinator.ErrNotCompensatableState) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
+	var receipt proofs.SignedReceipt
+	if err := json.NewDecoder(r.Body).Decode(&receipt); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"valid": false, "error": "invalid json body"})
+		return
+	}
+	if err := s.orch.VerifyReceipt(receipt); err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"valid":      false,
+			"receipt_id": receipt.ReceiptID,
+			"error":      err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"valid":          true,
+		"receipt_id":     receipt.ReceiptID,
+		"receipt_type":   receipt.ReceiptType,
+		"signer_id":      receipt.SignerID,
+		"content_sha256": receipt.ContentSHA256,
 	})
 }
 
@@ -183,17 +306,19 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 
 	switch req.Method {
 	case "tools/list":
+		manifests := s.orch.Manifests()
+		tools := make([]map[string]any, 0, len(manifests))
+		for _, m := range manifests {
+			tools = append(tools, map[string]any{
+				"name":          m.Tool,
+				"reversibility": m.Reversibility,
+				"description":   "Policy-bound tool executed through Detent verification and receipts.",
+			})
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"jsonrpc": "2.0",
 			"id":      req.ID,
-			"result": map[string]any{
-				"tools": []map[string]any{
-					{
-						"name":        "payouts.disburse_invoice",
-						"description": "Disburse an approved vendor invoice through Detent policy and ETag fencing.",
-					},
-				},
-			},
+			"result":  map[string]any{"tools": tools},
 		})
 	case "tools/call":
 		name, _ := req.Params["name"].(string)

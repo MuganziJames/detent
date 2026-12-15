@@ -1,0 +1,24 @@
+policy_id: POL-BOUNDED-REFUND@v1
+target_tool: refunds.issue_refund
+mode: enforce
+fail_closed_on_stale_state: true
+
+params:
+  autonomous_ceiling_minor: 25000
+  vendor_30d_cap_minor: 2500000
+  approvers: ["support-ops", "treasury-ops"]
+
+rules:
+  - id: refund_balance_and_status_check
+    expr: >
+      state.erp_invoices.status == "approved" &&
+      state.crm_accounts.payout_hold == false &&
+      input.amount_minor <= state.erp_invoices.payable_balance_minor
+    on_fail: DENY
+
+  - id: refund_autonomy_ceiling
+    expr: input.amount_minor > params.autonomous_ceiling_minor
+    on_match: ESCALATE
+    approvers_ref: params.approvers
+    segregation_of_duties:
+      disallow_requester: true

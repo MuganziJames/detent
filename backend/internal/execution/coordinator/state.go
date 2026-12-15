@@ -62,6 +62,10 @@ var allowedTransitions = map[State]map[State]bool{
 		StateUnknownOutcome: true,
 		StateCompensating:   true,
 	},
+	StateCommitted: {
+		// Explicit compensating rollback for compensatable tools only.
+		StateCompensating: true,
+	},
 	StateUnknownOutcome: {
 		StateCommitted:    true,
 		StateCompensating: true,
@@ -85,11 +89,11 @@ func (s State) IsTerminal() bool {
 
 // CanTransition verifies whether moving from current to next preserves monotonicity.
 func CanTransition(current, next State) error {
-	if current.IsTerminal() {
-		return fmt.Errorf("cannot transition out of terminal state %s to %s", current, next)
-	}
 	if targets, ok := allowedTransitions[current]; ok && targets[next] {
 		return nil
+	}
+	if current.IsTerminal() {
+		return fmt.Errorf("cannot transition out of terminal state %s to %s", current, next)
 	}
 	return fmt.Errorf("invalid execution state transition: %s -> %s", current, next)
 }

@@ -1,0 +1,34 @@
+tool: refunds.issue_refund
+manifest_version: "1.0.0"
+adapter: customer-refund-adapter
+resource_key_expr: "input.invoice_id"
+reversibility: compensatable
+
+execution_capabilities:
+  idempotency:
+    supported: true
+    strategy: provider_key
+    header: Idempotency-Key
+    retention_seconds: 86400
+  reconciliation:
+    supported: true
+    strategy: lookup_by_idempotency_key
+  concurrency:
+    strategy: detent_serialized
+  compensation:
+    supported: true
+  outcome_verification:
+    strategy: provider_resource_lookup
+
+state_requirements:
+  consistency:
+    max_source_skew_ms: 5000
+    require_all_sources: true
+    fail_closed: true
+  sources:
+    - source: erp_invoices
+      max_age_ms: 30000
+      required_consistency: OBSERVED
+    - source: crm_accounts
+      max_age_ms: 60000
+      required_consistency: OBSERVED

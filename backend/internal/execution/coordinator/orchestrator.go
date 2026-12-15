@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/detent-dev/detent/internal/execution/outbox"
 	"github.com/detent-dev/detent/internal/execution/recovery"
 	"github.com/detent-dev/detent/internal/identity"
+	"github.com/detent-dev/detent/internal/notifications"
 	"github.com/detent-dev/detent/internal/policy"
 	"github.com/detent-dev/detent/internal/proofs"
 	"github.com/detent-dev/detent/internal/state/providers"
@@ -26,7 +28,16 @@ import (
 	"go.opentelemetry.io/otel"
 )
 
-var tracer = otel.Tracer("github.com/detent-dev/detent/coordinator")
+var (
+	tracer                   = otel.Tracer("github.com/detent-dev/detent/coordinator")
+	ErrToolNotCompensatable  = errors.New("tool is not compensatable (reversibility is irreversible)")
+	ErrNotCompensatableState = errors.New("only COMMITTED executions can be compensated")
+)
+
+type toolRegistration struct {
+	manifest   *connectors.ToolManifest
+	basePolicy *policy.Policy
+}
 
 type ExecuteCommand struct {
 	Caller         identity.CallerContext `json:"caller"`
@@ -38,6 +49,7 @@ type ExecuteCommand struct {
 
 type ExecuteOutcome struct {
 	ExecutionID     string                `json:"execution_id"`
+	Tool            string                `json:"tool,omitempty"`
 	State           State                 `json:"state"`
 	Verdict         policy.Verdict        `json:"verdict"`
 	ReasonCodes     []string              `json:"reason_codes"`
@@ -70,9 +82,11 @@ type Orchestrator struct {
 	mu           sync.Mutex
 	manifest     *connectors.ToolManifest
 	basePolicy   *policy.Policy
+	tools        map[string]toolRegistration
 	paramStore   policy.ParamStore
 	adapter      *reference.Adapter
 	fetcher      *providers.CoalescingFetcher
+	notifier     *notifications.WebhookNotifier
 	hmacSecret   []byte
 
 	GateSignerID string
@@ -85,11 +99,13 @@ type Orchestrator struct {
 
 	// Optional PostgreSQL stores (when AttachPostgres is called, all executions, budgets,
 	// approvals, outbox jobs, and receipts persist durably in PostgreSQL).
+	pgPool     *pgxpool.Pool
 	pgExec     *PGStore
 	pgBudgets  *budgets.PGStore
 	pgAppr     *approvals.PGStore
 	pgOutbox   *outbox.PGStore
 	pgReceipts *proofs.PGStore
+	webhookSem chan struct{}
 
 	// Durable in-memory state (used when running without PostgreSQL).
 	executionsByID    map[string]*execEntry
@@ -121,9 +137,10 @@ func NewOrchestrator(
 		paramStore = policy.NewMemoryParamStore()
 	}
 
-	return &Orchestrator{
+	o := &Orchestrator{
 		manifest:          manifest,
 		basePolicy:        basePolicy,
+		tools:             make(map[string]toolRegistration),
 		paramStore:        paramStore,
 		adapter:           adapter,
 		fetcher:           providers.NewCoalescingFetcher(),
@@ -139,20 +156,176 @@ func NewOrchestrator(
 		activeResources:   make(map[string]string),
 		vendorReserved:    make(map[string]int64),
 		consumedApprovals: make(map[approvals.ApprovalKey]bool),
-	}, nil
+		webhookSem:        make(chan struct{}, 32),
+	}
+	if manifest != nil && basePolicy != nil {
+		o.tools[manifest.Tool] = toolRegistration{manifest: manifest, basePolicy: basePolicy}
+	}
+	return o, nil
 }
 
 func (o *Orchestrator) ParamStore() policy.ParamStore {
 	return o.paramStore
 }
 
+func (o *Orchestrator) Manifest() *connectors.ToolManifest {
+	return o.manifest
+}
+
+func (o *Orchestrator) BasePolicy() *policy.Policy {
+	return o.basePolicy
+}
+
+// RegisterTool adds an additional (manifest, policy) pair for multi-tool routing.
+func (o *Orchestrator) RegisterTool(m *connectors.ToolManifest, p *policy.Policy) {
+	if m == nil || p == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.tools[m.Tool] = toolRegistration{manifest: m, basePolicy: p}
+}
+
+// Manifests returns all registered tool manifests.
+func (o *Orchestrator) Manifests() []*connectors.ToolManifest {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := make([]*connectors.ToolManifest, 0, len(o.tools))
+	for _, reg := range o.tools {
+		out = append(out, reg.manifest)
+	}
+	return out
+}
+
+// GetPolicy looks up any registered base policy by policy_id.
+func (o *Orchestrator) GetPolicy(policyID string) *policy.Policy {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, reg := range o.tools {
+		if reg.basePolicy != nil && reg.basePolicy.PolicyID == policyID {
+			return reg.basePolicy
+		}
+	}
+	return nil
+}
+
+func (o *Orchestrator) resolveTool(toolName string) (*connectors.ToolManifest, *policy.Policy) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if reg, ok := o.tools[toolName]; ok {
+		return reg.manifest, reg.basePolicy
+	}
+	return o.manifest, o.basePolicy
+}
+
+func (o *Orchestrator) SetNotifier(n *notifications.WebhookNotifier) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.notifier = n
+}
+
+func (o *Orchestrator) emitEvent(eventType string, entry *execEntry, verdict policy.Verdict, reasons []string) {
+	o.mu.Lock()
+	n := o.notifier
+	execID := entry.rec.ExecutionID
+	tenantID := entry.rec.TenantID
+	toolName := entry.rec.ToolName
+	stateStr := string(entry.rec.State)
+	o.mu.Unlock()
+	if n == nil || !n.Enabled() {
+		return
+	}
+	ev := notifications.Event{
+		EventType:   eventType,
+		ExecutionID: execID,
+		TenantID:    tenantID,
+		Tool:        toolName,
+		State:       stateStr,
+		Verdict:     string(verdict),
+		ReasonCodes: reasons,
+	}
+	// Non-blocking bounded async dispatch so slow webhooks never stall concurrent executions.
+	select {
+	case o.webhookSem <- struct{}{}:
+		go func() {
+			defer func() { <-o.webhookSem }()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = n.Notify(ctx, ev)
+		}()
+	default:
+	}
+}
+
+// SetSigningKeys replaces the Gate and Executor Ed25519 keypairs (e.g., loaded from env/KMS).
+func (o *Orchestrator) SetSigningKeys(gatePriv, execPriv ed25519.PrivateKey) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(gatePriv) == ed25519.PrivateKeySize {
+		o.gatePriv = gatePriv
+		o.GatePub = gatePriv.Public().(ed25519.PublicKey)
+	}
+	if len(execPriv) == ed25519.PrivateKeySize {
+		o.execPriv = execPriv
+		o.ExecPub = execPriv.Public().(ed25519.PublicKey)
+	}
+}
+
+// PublicKeys returns the separated Gate and Executor Ed25519 public keys for offline verification.
+func (o *Orchestrator) PublicKeys() []proofs.KeyDescriptor {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return []proofs.KeyDescriptor{
+		{
+			SignerID:     o.GateSignerID,
+			Role:         "gate",
+			Algorithm:    "Ed25519",
+			PublicKeyB64: base64.StdEncoding.EncodeToString(o.GatePub),
+		},
+		{
+			SignerID:     o.ExecSignerID,
+			Role:         "executor",
+			Algorithm:    "Ed25519",
+			PublicKeyB64: base64.StdEncoding.EncodeToString(o.ExecPub),
+		},
+	}
+}
+
+// VerifyReceipt runs Layer 1 cryptographic verification against the matching Gate or Executor key.
+func (o *Orchestrator) VerifyReceipt(receipt proofs.SignedReceipt) error {
+	o.mu.Lock()
+	gatePub, execPub := o.GatePub, o.ExecPub
+	gateID, execID := o.GateSignerID, o.ExecSignerID
+	o.mu.Unlock()
+
+	var pub ed25519.PublicKey
+	switch {
+	case receipt.SignerID == gateID || receipt.ReceiptType == "DECISION":
+		pub = gatePub
+	case receipt.SignerID == execID || receipt.ReceiptType == "OUTCOME":
+		pub = execPub
+	default:
+		return fmt.Errorf("unknown signer_id %q", receipt.SignerID)
+	}
+	return proofs.VerifyLayer1(receipt, pub)
+}
+
 // AttachPostgres wires all 5 PostgreSQL stores into the Orchestrator for ACID durability.
 func (o *Orchestrator) AttachPostgres(pool *pgxpool.Pool) {
+	o.pgPool = pool
 	o.pgExec = NewPGStore(pool)
 	o.pgBudgets = budgets.NewPGStore(pool)
 	o.pgAppr = approvals.NewPGStore(pool)
 	o.pgOutbox = outbox.NewPGStore(pool)
 	o.pgReceipts = proofs.NewPGStore(pool)
+}
+
+// Ping verifies live PostgreSQL connectivity for /readyz health probes.
+func (o *Orchestrator) Ping(ctx context.Context) error {
+	if o.pgPool == nil {
+		return nil
+	}
+	return o.pgPool.Ping(ctx)
 }
 
 func (o *Orchestrator) OutboxStore() *outbox.PGStore {
@@ -330,6 +503,56 @@ func (o *Orchestrator) SubmitApproval(ctx context.Context, cmd ApprovalCommand) 
 	return o.runPipeline(ctx, entry, resLockKey, payloadDigest, true)
 }
 
+// Compensate executes the declared inverse contract for a COMMITTED compensatable execution
+// (COMMITTED -> COMPENSATING -> COMPENSATED | ESCALATED). Refuses irreversible tools.
+func (o *Orchestrator) Compensate(ctx context.Context, executionID, reason string) (ExecuteOutcome, error) {
+	o.mu.Lock()
+	entry, ok := o.executionsByID[executionID]
+	if !ok {
+		o.mu.Unlock()
+		return ExecuteOutcome{}, ErrExecutionNotFound
+	}
+	if entry.rec.State != StateCommitted {
+		o.mu.Unlock()
+		return ExecuteOutcome{}, ErrNotCompensatableState
+	}
+	toolName := entry.rec.ToolName
+	upstreamRef := entry.outcome.UpstreamRef
+	var decReceipt proofs.SignedReceipt
+	if entry.outcome.DecisionReceipt != nil {
+		decReceipt = *entry.outcome.DecisionReceipt
+	}
+	o.mu.Unlock()
+
+	manifest, _ := o.resolveTool(toolName)
+	if manifest == nil || manifest.Reversibility != "compensatable" || !manifest.ExecutionCapabilities.Compensation.Supported {
+		return ExecuteOutcome{}, ErrToolNotCompensatable
+	}
+
+	o.setState(entry, StateCompensating)
+	compRef, err := o.adapter.Compensate(ctx, entry.rec.TenantID, upstreamRef, reason)
+	if err != nil {
+		o.setState(entry, StateEscalated)
+		signedOut := o.signOutcome(entry, decReceipt, "failed", upstreamRef, "compensation_failed:"+err.Error())
+		o.emitEvent("execution.compensation_failed", entry, entry.outcome.Verdict, []string{"compensation_failed"})
+		return o.finishOutcome(entry, StateEscalated, entry.outcome.Verdict, []string{"compensation_failed"}, upstreamRef, entry.outcome.DecisionReceipt, &signedOut), nil
+	}
+
+	// Release reserved budget on successful compensation.
+	bucketKey := entry.rec.TenantID + ":vendor_30d"
+	o.mu.Lock()
+	if entry.budgetReserved > 0 {
+		o.vendorReserved[bucketKey] -= entry.budgetReserved
+		entry.budgetReserved = 0
+	}
+	o.mu.Unlock()
+
+	o.setState(entry, StateCompensated)
+	signedOut := o.signOutcome(entry, decReceipt, "executed", compRef, "compensated:"+compRef)
+	o.emitEvent("execution.compensated", entry, entry.outcome.Verdict, []string{"compensated"})
+	return o.finishOutcome(entry, StateCompensated, entry.outcome.Verdict, []string{"compensated"}, compRef, entry.outcome.DecisionReceipt, &signedOut), nil
+}
+
 func (o *Orchestrator) runPipeline(
 	ctx context.Context,
 	entry *execEntry,
@@ -362,17 +585,22 @@ func (o *Orchestrator) runPipeline(
 		return o.failClosedRefuse(entry, resLockKey, payloadDigest, "state_fetch_failed:crm_accounts")
 	}
 
+	activeManifest, activeBasePol := o.resolveTool(entry.rec.ToolName)
+	erpConsistency := snapshots.ConsistencyObserved
+	if activeManifest.PreCommitReservation != nil {
+		erpConsistency = snapshots.ConsistencyFenced
+	}
 	snap, err := snapshots.Build(
 		newID("snap"),
 		entry.rec.TenantID,
 		now,
-		time.Duration(o.manifest.StateRequirements.Consistency.MaxSourceSkewMs)*time.Millisecond,
+		time.Duration(activeManifest.StateRequirements.Consistency.MaxSourceSkewMs)*time.Millisecond,
 		[]snapshots.Requirement{
-			{SourceID: "erp_invoices", MaxAge: 30 * time.Second, RequiredConsistency: snapshots.ConsistencyFenced},
+			{SourceID: "erp_invoices", MaxAge: 30 * time.Second, RequiredConsistency: erpConsistency},
 			{SourceID: "crm_accounts", MaxAge: 60 * time.Second, RequiredConsistency: snapshots.ConsistencyObserved},
 		},
 		[]snapshots.SourceVersion{
-			{SourceID: "erp_invoices", Version: erpResp.Version, ObservedAt: now, SourceUpdatedAt: erpResp.SourceUpdatedAt, ConsistencyLevel: snapshots.ConsistencyFenced, Data: erpResp.Data},
+			{SourceID: "erp_invoices", Version: erpResp.Version, ObservedAt: now, SourceUpdatedAt: erpResp.SourceUpdatedAt, ConsistencyLevel: erpConsistency, Data: erpResp.Data},
 			{SourceID: "crm_accounts", Version: crmResp.Version, ObservedAt: now, SourceUpdatedAt: crmResp.SourceUpdatedAt, ConsistencyLevel: snapshots.ConsistencyObserved, Data: crmResp.Data},
 		},
 	)
@@ -381,7 +609,7 @@ func (o *Orchestrator) runPipeline(
 	}
 
 	// Step 3: Resolve active policy + dynamic Risk/Finance parameters.
-	effectivePol := *o.basePolicy
+	effectivePol := *activeBasePol
 	if ov, err := o.paramStore.GetOverride(ctx, entry.rec.TenantID, effectivePol.PolicyID); err == nil && ov != nil {
 		effectivePol.Mode = ov.Mode
 		if ov.Params != nil {
@@ -424,6 +652,7 @@ func (o *Orchestrator) runPipeline(
 		o.setState(entry, StateAwaitingApproval)
 		o.releaseResourceLock(resLockKey)
 		signedDec := o.signDecision(entry, effectivePol, snap, payloadDigest, evalRes)
+		o.emitEvent("execution.awaiting_approval", entry, evalRes.Verdict, evalRes.ReasonCodes)
 		return o.finishOutcome(entry, StateAwaitingApproval, evalRes.Verdict, evalRes.ReasonCodes, "", &signedDec, nil), nil
 	}
 
@@ -435,17 +664,20 @@ func (o *Orchestrator) runPipeline(
 		o.setState(entry, target)
 		o.releaseResourceLock(resLockKey)
 		signedDec := o.signDecision(entry, effectivePol, snap, payloadDigest, evalRes)
+		o.emitEvent("execution.blocked", entry, evalRes.Verdict, evalRes.ReasonCodes)
 		return o.finishOutcome(entry, target, evalRes.Verdict, evalRes.ReasonCodes, "", &signedDec, nil), nil
 	}
 
-	// Step 4: RESERVING (FENCED ERP ETag lock + atomic aggregate budget reservation).
+	// Step 4: RESERVING (FENCED ERP ETag lock when declared + atomic aggregate budget reservation).
 	o.setState(entry, StateReserving)
 	if o.BeforePreCommitHook != nil {
 		o.BeforePreCommitHook(entry.rec.ResourceKey)
 	}
 
-	if _, err := o.adapter.LockInvoiceConditional(entry.rec.ResourceKey, erpResp.Version); err != nil {
-		return o.failClosedRefuse(entry, resLockKey, payloadDigest, "fenced_pre_commit_rejected:etag_mismatch")
+	if activeManifest.PreCommitReservation != nil {
+		if _, err := o.adapter.LockInvoiceConditional(entry.rec.ResourceKey, erpResp.Version); err != nil {
+			return o.failClosedRefuse(entry, resLockKey, payloadDigest, "fenced_pre_commit_rejected:etag_mismatch")
+		}
 	}
 
 	vendorCap := extractInt64(effectivePol.Params["vendor_30d_cap_minor"])
@@ -541,6 +773,52 @@ func (o *Orchestrator) HandleOutboxJob(ctx context.Context, job *outbox.Job) err
 func (o *Orchestrator) ListExecutions(limit int) []ExecuteOutcome {
 	if limit <= 0 {
 		limit = 50
+	}
+	if o.pgExec != nil {
+		recs, err := o.pgExec.List(context.Background(), limit)
+		if err == nil {
+			out := make([]ExecuteOutcome, 0, len(recs))
+			for _, rec := range recs {
+				item := ExecuteOutcome{
+					ExecutionID: rec.ExecutionID,
+					Tool:        rec.ToolName,
+					State:       rec.State,
+				}
+				if o.pgReceipts != nil {
+					if receipts, err := o.pgReceipts.GetByExecution(context.Background(), rec.ExecutionID); err == nil {
+						for i := range receipts {
+							if receipts[i].ReceiptType == "DECISION" {
+								item.DecisionReceipt = &receipts[i]
+							} else if receipts[i].ReceiptType == "OUTCOME" {
+								item.OutcomeReceipt = &receipts[i]
+							}
+						}
+					}
+				}
+				// Merge in-memory verdict/reason codes if present from current process.
+				o.mu.Lock()
+				if entry, ok := o.executionsByID[rec.ExecutionID]; ok {
+					item.Verdict = entry.outcome.Verdict
+					item.ReasonCodes = entry.outcome.ReasonCodes
+					item.UpstreamRef = entry.outcome.UpstreamRef
+				}
+				o.mu.Unlock()
+				if item.Verdict == "" {
+					switch rec.State {
+					case StateCommitted:
+						item.Verdict = policy.VerdictAllow
+					case StateAwaitingApproval:
+						item.Verdict = policy.VerdictEscalate
+					case StateDenied:
+						item.Verdict = policy.VerdictDeny
+					case StateRefused:
+						item.Verdict = policy.VerdictRefuse
+					}
+				}
+				out = append(out, item)
+			}
+			return out
+		}
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -733,6 +1011,7 @@ func (o *Orchestrator) finishOutcome(
 ) ExecuteOutcome {
 	res := ExecuteOutcome{
 		ExecutionID:     entry.rec.ExecutionID,
+		Tool:            entry.rec.ToolName,
 		State:           st,
 		Verdict:         verdict,
 		ReasonCodes:     reasons,

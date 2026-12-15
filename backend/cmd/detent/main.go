@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"flag"
@@ -23,6 +24,7 @@ import (
 	"github.com/detent-dev/detent/internal/execution/coordinator"
 	"github.com/detent-dev/detent/internal/execution/outbox"
 	"github.com/detent-dev/detent/internal/gateway"
+	"github.com/detent-dev/detent/internal/notifications"
 	"github.com/detent-dev/detent/internal/policy"
 	"github.com/detent-dev/detent/internal/proofs"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -34,6 +36,11 @@ func main() {
 	// Support offline receipt verification CLI: `detent verify -receipt <file> -pubkey <base64>`
 	if len(os.Args) > 1 && os.Args[1] == "verify" {
 		runVerifyCLI(os.Args[2:])
+		return
+	}
+	// Support Ed25519 key generation helper: `detent keygen`
+	if len(os.Args) > 1 && os.Args[1] == "keygen" {
+		runKeygenCLI()
 		return
 	}
 
@@ -94,6 +101,17 @@ func main() {
 	if err != nil {
 		log.Fatalf("init orchestrator: %v", err)
 	}
+	// Register additional built-in workflows when present in manifests/.
+	if refundManifest, err := connectors.LoadManifestFile(filepath.Join("manifests", "refunds-issue.yaml")); err == nil {
+		if refundPol, err := policy.LoadPolicyFile(filepath.Join("manifests", "refund-control.yaml")); err == nil {
+			orch.RegisterTool(refundManifest, refundPol)
+			log.Printf("registered additional workflow tool=%s policy=%s (reversibility=%s)", refundManifest.Tool, refundPol.PolicyID, refundManifest.Reversibility)
+		}
+	}
+	if webhookURL := os.Getenv("DETENT_WEBHOOK_URL"); webhookURL != "" {
+		orch.SetNotifier(notifications.NewWebhookNotifier(webhookURL, []byte(os.Getenv("DETENT_WEBHOOK_SECRET"))))
+		log.Printf("enabled signed webhook notifications -> %s", webhookURL)
+	}
 	if pool != nil {
 		orch.AttachPostgres(pool)
 		worker := outbox.NewWorker(orch.OutboxStore(), "detent-worker-1", 30*time.Second, 250*time.Millisecond, orch.HandleOutboxJob)
@@ -106,11 +124,28 @@ func main() {
 	if execID := os.Getenv("DETENT_EXECUTOR_SIGNER_ID"); execID != "" {
 		orch.ExecSignerID = execID
 	}
+	_, gatePriv, gatePersist, err := proofs.LoadOrGenerateKeyPair("DETENT_GATE_PRIVATE_KEY_B64")
+	if err != nil {
+		log.Fatalf("load gate signing key: %v", err)
+	}
+	_, execPriv, execPersist, err := proofs.LoadOrGenerateKeyPair("DETENT_EXEC_PRIVATE_KEY_B64")
+	if err != nil {
+		log.Fatalf("load executor signing key: %v", err)
+	}
+	orch.SetSigningKeys(gatePriv, execPriv)
+	if gatePersist && execPersist {
+		log.Printf("loaded persistent separated Gate & Executor Ed25519 signing keys")
+	} else {
+		log.Printf("using ephemeral dev Ed25519 keys (run `detent keygen` to generate persistent keys for .env)")
+	}
 
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           gateway.NewHandler(orch),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	go func() {
@@ -121,7 +156,7 @@ func main() {
 	}()
 
 	<-ctx.Done()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		fmt.Fprintf(os.Stderr, "graceful shutdown failed: %v\n", err)
@@ -155,6 +190,19 @@ func runVerifyCLI(args []string) {
 		log.Fatalf("Layer 1 verification FAILED: %v", err)
 	}
 	fmt.Printf("Layer 1 verification PASSED (receipt=%s signer=%s sha256=%s)\n", receipt.ReceiptID, receipt.SignerID, receipt.ContentSHA256)
+}
+
+func runKeygenCLI() {
+	_, gatePriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		log.Fatalf("generate gate key: %v", err)
+	}
+	_, execPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		log.Fatalf("generate executor key: %v", err)
+	}
+	fmt.Printf("DETENT_GATE_PRIVATE_KEY_B64=%s\n", base64.StdEncoding.EncodeToString(gatePriv.Seed()))
+	fmt.Printf("DETENT_EXEC_PRIVATE_KEY_B64=%s\n", base64.StdEncoding.EncodeToString(execPriv.Seed()))
 }
 
 func loadDotEnv(path string) {

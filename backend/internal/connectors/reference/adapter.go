@@ -52,6 +52,7 @@ type Adapter struct {
 	// Failure-injection toggles for mandatory correctness scenarios.
 	SimulateTimeoutAfterCommit bool
 	SimulateDeterministic422   bool
+	SimulateCompensationFail   bool
 }
 
 func NewAdapter(hmacSecret []byte) *Adapter {
@@ -245,4 +246,28 @@ func (a *Adapter) Reconcile(_ context.Context, _ string, idempotencyKey string) 
 		UpstreamRef:  rec.UpstreamRef,
 		EffectDigest: proofs.SHA256Hex([]byte(rec.UpstreamRef)),
 	}, nil
+}
+
+// Compensate runs the inverse operation for a compensatable upstream record.
+func (a *Adapter) Compensate(_ context.Context, _ string, upstreamRef string, _ string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if a.SimulateCompensationFail {
+		return "", errors.New("upstream compensation endpoint failed")
+	}
+	for _, rec := range a.payoutsByIdemKey {
+		if rec.UpstreamRef == upstreamRef {
+			rec.Status = "compensated"
+			return "comp_" + upstreamRef, nil
+		}
+	}
+	return "comp_" + upstreamRef, nil
+}
+
+// SetInvoice registers or replaces a mock ERP invoice for tests and local load testing.
+func (a *Adapter) SetInvoice(inv *ERPInvoice) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.invoices[inv.InvoiceID] = inv
 }

@@ -3,10 +3,62 @@ package policy
 import (
 	"fmt"
 	"os"
+	"sync"
 
 	"cel.dev/cel-go/cel"
 	"gopkg.in/yaml.v3"
 )
+
+var (
+	sharedEnvOnce sync.Once
+	sharedEnv     *cel.Env
+	sharedEnvErr  error
+
+	programCacheMu sync.RWMutex
+	programCache   = make(map[string]cel.Program)
+)
+
+func getSharedEnv() (*cel.Env, error) {
+	sharedEnvOnce.Do(func() {
+		sharedEnv, sharedEnvErr = cel.NewEnv(
+			cel.Variable("input", cel.MapType(cel.StringType, cel.DynType)),
+			cel.Variable("state", cel.MapType(cel.StringType, cel.DynType)),
+			cel.Variable("budgets", cel.MapType(cel.StringType, cel.DynType)),
+			cel.Variable("params", cel.MapType(cel.StringType, cel.DynType)),
+		)
+	})
+	return sharedEnv, sharedEnvErr
+}
+
+func compileCachedProgram(expr string) (cel.Program, error) {
+	programCacheMu.RLock()
+	if prg, ok := programCache[expr]; ok {
+		programCacheMu.RUnlock()
+		return prg, nil
+	}
+	programCacheMu.RUnlock()
+
+	env, err := getSharedEnv()
+	if err != nil {
+		return nil, fmt.Errorf("create cel env: %w", err)
+	}
+	ast, issues := env.Compile(expr)
+	if issues != nil && issues.Err() != nil {
+		return nil, issues.Err()
+	}
+	if ast.OutputType() != cel.BoolType {
+		return nil, fmt.Errorf("rule must return bool, got %s", ast.OutputType())
+	}
+	prg, err := env.Program(ast)
+	if err != nil {
+		return nil, err
+	}
+
+	programCacheMu.Lock()
+	programCache[expr] = prg
+	programCacheMu.Unlock()
+	return prg, nil
+}
 
 // EvalInput holds the deterministic evaluation context bound to CEL variables.
 type EvalInput struct {
@@ -57,28 +109,11 @@ func LoadPolicyFile(path string) (*Policy, error) {
 }
 
 func NewEngine(p Policy) (*Engine, error) {
-	env, err := cel.NewEnv(
-		cel.Variable("input", cel.MapType(cel.StringType, cel.DynType)),
-		cel.Variable("state", cel.MapType(cel.StringType, cel.DynType)),
-		cel.Variable("budgets", cel.MapType(cel.StringType, cel.DynType)),
-		cel.Variable("params", cel.MapType(cel.StringType, cel.DynType)),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("create cel env: %w", err)
-	}
-
 	compiled := make([]compiledRule, 0, len(p.Rules))
 	for _, r := range p.Rules {
-		ast, issues := env.Compile(r.Expr)
-		if issues != nil && issues.Err() != nil {
-			return nil, fmt.Errorf("compile rule %s: %w", r.ID, issues.Err())
-		}
-		if ast.OutputType() != cel.BoolType {
-			return nil, fmt.Errorf("rule %s must return bool, got %s", r.ID, ast.OutputType())
-		}
-		prg, err := env.Program(ast)
+		prg, err := compileCachedProgram(r.Expr)
 		if err != nil {
-			return nil, fmt.Errorf("build program for rule %s: %w", r.ID, err)
+			return nil, fmt.Errorf("compile rule %s: %w", r.ID, err)
 		}
 		compiled = append(compiled, compiledRule{rule: r, program: prg})
 	}
